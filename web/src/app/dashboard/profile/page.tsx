@@ -1,0 +1,329 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { motion } from "framer-motion";
+import { 
+  User, 
+  Wallet, 
+  ShieldCheck, 
+  Award, 
+  Copy, 
+  CheckCircle2, 
+  ExternalLink, 
+  Sparkles, 
+  Activity, 
+  HardDrive, 
+  Clock,
+  Layers,
+  Key
+} from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import type { User as SupabaseUser } from "@supabase/supabase-js";
+import { WalletConnectModal } from "@/components/WalletConnectModal";
+
+export default function ProfilePage() {
+  const [user, setUser] = useState<SupabaseUser | null>(null);
+  const [session, setSession] = useState<any>(null);
+  const [wallet, setWallet] = useState<{ address: string; chain: string; name: string } | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedKey, setCopiedKey] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<string | null>(null);
+  const [nodeData, setNodeData] = useState<any>(null);
+
+  useEffect(() => {
+    const fetchProfileNode = (u: SupabaseUser | null) => {
+      if (!u) return;
+      fetch(`/api/node/status?userId=${u.id}&userEmail=${encodeURIComponent(u.email || "")}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data) setNodeData(data);
+        })
+        .catch(() => {});
+    };
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      const u = session?.user || null;
+      setUser(u);
+      setSession(session);
+      fetchProfileNode(u);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      const u = session?.user || null;
+      setUser(u);
+      setSession(session);
+      fetchProfileNode(u);
+    });
+
+    const saved = localStorage.getItem("aetheron_wallet") || localStorage.getItem("grass_connected_wallet");
+    if (saved) {
+      try {
+        setWallet(JSON.parse(saved));
+      } catch (e) {}
+    }
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const referralCode = user ? `AETH-${user.id.slice(0, 6).toUpperCase()}` : "AETH-VIP99";
+
+  const copyRefCode = () => {
+    navigator.clipboard.writeText(referralCode);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2000);
+  };
+
+  const generateQuickKey = () => {
+    if (!user) return "";
+    const payload = {
+      userId: user.id,
+      userEmail: user.email,
+      referralCode,
+      token: session?.access_token || "",
+    };
+    return `AETHKEY:${btoa(JSON.stringify(payload))}`;
+  };
+
+  const copyQuickKey = () => {
+    const key = generateQuickKey();
+    if (!key) return;
+    navigator.clipboard.writeText(key);
+    setCopiedKey(true);
+    setTimeout(() => setCopiedKey(false), 2500);
+  };
+
+  const pushSyncToExtension = () => {
+    if (!user) return;
+    const payload = {
+      userId: user.id,
+      userEmail: user.email,
+      referralCode,
+      token: session?.access_token || "",
+    };
+
+    localStorage.setItem("aetheron_auth_user", JSON.stringify(payload));
+    window.postMessage({ type: "AETHERON_MANUAL_PUSH_SYNC", payload }, "*");
+    setSyncStatus("Broadcasted to Extension! Open the popup to see it active.");
+    setTimeout(() => setSyncStatus(null), 4000);
+  };
+
+  const totalPoints = nodeData?.totalPoints ?? 0;
+  const rank = nodeData?.rank?.name ?? "Iron";
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6">
+      {/* Wallet Connection Modal */}
+      <WalletConnectModal 
+        isOpen={modalOpen} 
+        onClose={() => setModalOpen(false)}
+        onWalletConnected={(addr, chain) => {
+          setWallet({ address: addr, chain, name: "Connected Wallet" });
+          setModalOpen(false);
+        }}
+      />
+
+      {/* Profile Header Card */}
+      <div className="p-7 rounded-2xl bg-[#111613] border border-white/[0.08] flex flex-col md:flex-row items-center justify-between gap-6">
+        <div className="flex items-center gap-4">
+          <div className="w-16 h-16 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center font-bold text-xl text-[#26c764] font-mono">
+            {user?.email?.charAt(0).toUpperCase() || "A"}
+          </div>
+          <div className="space-y-1 text-center md:text-left">
+            <div className="flex items-center gap-2.5 justify-center md:justify-start">
+              <h2 className="text-xl font-bold text-white">
+                {user?.email?.split("@")[0] || "Operator"}
+              </h2>
+              <span className="text-[11px] px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[#26c764] font-bold font-mono">
+                {rank} Tier
+              </span>
+            </div>
+            <p className="text-xs text-[#849389]">{user?.email || "node@aetheronnode.com"}</p>
+            <div className="flex items-center gap-2 pt-0.5 text-xs text-[#849389]">
+              <span className="text-[#26c764] flex items-center gap-1 font-medium">
+                <CheckCircle2 size={13} /> Active Node Operator
+              </span>
+              <span>•</span>
+              <span>Epoch 1 Genesis</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
+          <button
+            onClick={() => setModalOpen(true)}
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#26c764] text-[#041007] font-bold text-xs hover:bg-[#2fe072] transition-colors flex items-center justify-center gap-2 active:scale-[0.98]"
+          >
+            <Wallet size={14} />
+            {wallet ? `${wallet.address.slice(0, 6)}...${wallet.address.slice(-4)}` : "Connect Web3 Wallet"}
+          </button>
+        </div>
+      </div>
+
+      {/* Chrome Extension & Google Login Pairing Card */}
+      <div className="p-6 rounded-2xl bg-[#111613] border border-white/[0.08] space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#26c764]/10 border border-[#26c764]/20 flex items-center justify-center text-[#26c764]">
+              <HardDrive size={18} />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm text-white">Browser Node Extension (Google &amp; Web Sync)</h3>
+              <p className="text-xs text-[#849389]">
+                Logged in with Google? Pair your Chrome Extension instantly without entering a password.
+              </p>
+            </div>
+          </div>
+          <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold border bg-primary/10 text-primary border-primary/30 w-fit">
+            Extension Ready
+          </span>
+        </div>
+
+        {syncStatus && (
+          <div className="p-3 rounded-xl bg-primary/15 border border-primary/30 text-primary text-xs font-semibold">
+            {syncStatus}
+          </div>
+        )}
+
+        <div className="p-4 rounded-xl bg-black/40 border border-white/5 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-white">Method 1: Direct 1-Click Sync</div>
+            <p className="text-xs text-[#849389]">
+              Click to push this authenticated Google session directly to your Chrome Extension.
+            </p>
+          </div>
+          <button
+            onClick={pushSyncToExtension}
+            className="px-4 py-2.5 rounded-xl bg-[#26c764] hover:bg-[#2fe072] text-[#041007] text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(38,199,100,0.3)] active:scale-95"
+          >
+            <Activity size={14} />
+            <span>⚡ Push Session to Extension</span>
+          </button>
+        </div>
+
+        <div className="p-4 rounded-xl bg-black/40 border border-white/5 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-white">Method 2: Quick Link Key</div>
+            <p className="text-xs text-[#849389]">
+              Or copy this key and paste it into the Extension popup under &quot;Connect with Dashboard Link Key&quot;.
+            </p>
+          </div>
+          <button
+            onClick={copyQuickKey}
+            className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs font-semibold transition-all flex items-center justify-center gap-2 active:scale-95"
+          >
+            {copiedKey ? <CheckCircle2 size={14} className="text-[#26c764]" /> : <Copy size={14} />}
+            <span>{copiedKey ? "Key Copied!" : "Copy Quick Key"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Web3 Airdrop Payout Card */}
+      <div className="p-6 rounded-2xl bg-[#111613] border border-white/[0.08] space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-[#26c764]">
+              <Sparkles size={18} />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm text-white">Epoch 1 Token Payout Destination</h3>
+              <p className="text-xs text-[#849389]">Linked wallet receives snapshot token distribution on Solana</p>
+            </div>
+          </div>
+          <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold border ${
+            wallet 
+              ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" 
+              : "bg-amber-500/10 text-amber-400 border-amber-500/30"
+          }`}>
+            {wallet ? "Wallet Linked" : "Action Required"}
+          </span>
+        </div>
+
+        <div className="p-4 rounded-xl bg-black/40 border border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="space-y-1 text-center sm:text-left">
+            <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold">
+              Primary Payout Address (Solana Mainnet)
+            </span>
+            <div className="text-sm font-mono font-bold text-foreground">
+              {wallet ? wallet.address : "No wallet connected yet"}
+            </div>
+          </div>
+          <button
+            onClick={() => setModalOpen(true)}
+            className="px-4 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold transition-colors"
+          >
+            {wallet ? "Manage Wallet" : "Link Wallet Now"}
+          </button>
+        </div>
+      </div>
+
+      {/* Operator Statistics Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="p-6 rounded-2xl bg-card/40 border border-white/5 backdrop-blur-xl space-y-2">
+          <span className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Total Aether Points</span>
+          <div className="text-3xl font-extrabold font-mono text-primary">{totalPoints.toLocaleString()}</div>
+          <p className="text-xs text-muted-foreground">Lifetime across node &amp; referral tiers</p>
+        </div>
+
+        <div className="p-6 rounded-2xl bg-card/40 border border-white/5 backdrop-blur-xl space-y-2">
+          <span className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Personal Referral Code</span>
+          <div className="flex items-center justify-between">
+            <span className="text-xl font-bold font-mono text-foreground">{referralCode}</span>
+            <button
+              onClick={copyRefCode}
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition-colors text-xs text-primary"
+            >
+              {copiedCode ? <CheckCircle2 size={16} /> : <Copy size={16} />}
+            </button>
+          </div>
+          <p className="text-xs text-muted-foreground">3-Tier family tree active (20%/10%/5%)</p>
+        </div>
+
+        <div className="p-6 rounded-2xl bg-card/40 border border-white/5 backdrop-blur-xl space-y-2">
+          <span className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Current Network Rank</span>
+          <div className="text-3xl font-extrabold font-mono text-foreground">{rank}</div>
+          <p className="text-xs text-muted-foreground">Progressing toward Silver Tier</p>
+        </div>
+      </div>
+
+      {/* Account Verification & Security */}
+      <div className="p-6 rounded-2xl bg-card/40 border border-white/5 backdrop-blur-xl space-y-4">
+        <h3 className="font-semibold text-base">Verification &amp; Security</h3>
+        <div className="divide-y divide-white/5 text-sm">
+          <div className="py-3 flex items-center justify-between">
+            <div>
+              <div className="font-medium text-foreground">Email Authentication</div>
+              <div className="text-xs text-muted-foreground">Verified node operator identity</div>
+            </div>
+            <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1">
+              <CheckCircle2 size={14} /> Verified
+            </span>
+          </div>
+
+          <div className="py-3 flex items-center justify-between">
+            <div>
+              <div className="font-medium text-foreground">Solana Wallet Signature</div>
+              <div className="text-xs text-muted-foreground">Proves non-custodial ownership of token recipient address</div>
+            </div>
+            <span className={`text-xs font-semibold flex items-center gap-1 ${wallet ? "text-emerald-400" : "text-muted-foreground"}`}>
+              {wallet ? <CheckCircle2 size={14} /> : null}
+              {wallet ? "Signature Active" : "Pending Link"}
+            </span>
+          </div>
+
+          <div className="py-3 flex items-center justify-between">
+            <div>
+              <div className="font-medium text-foreground">Residential IP Clearance</div>
+              <div className="text-xs text-muted-foreground">Clean network quality score without datacenter/VPN blocking</div>
+            </div>
+            <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1">
+              <CheckCircle2 size={14} /> 95% Quality Approved
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

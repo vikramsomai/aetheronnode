@@ -1,0 +1,71 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: hsl(140 12% 4%);
+  --color-foreground: hsl(0 0% 98%);
+  --color-card: hsl(140 10% 7%);
+  --color-card-foreground: hsl(0 0% 98%);
+  --color-popover: hsl(140 10% 7%);
+  --color-popover-foreground: hsl(0 0% 98%);
+  --color-primary: hsl(142 72% 48%);
+  --color-primary-foreground: hsl(140 40% 5%);
+  --color-secondary: hsl(140 8% 12%);
+  --color-secondary-foreground: hsl(0 0% 98%);
+  --color-muted: hsl(140 8% 12%);
+  --color-muted-foreground: hsl(140 5% 65%);
+  --color-accent: hsl(142 72% 48%);
+  --color-accent-foreground: hsl(140 40% 5%);
+  --color-destructive: hsl(0 72% 45%);
+  --color-destructive-foreground: hsl(0 0% 98%);
+  --color-border: hsl(140 6% 14%);
+  --color-input: hsl(140 6% 14%);
+  --color-ring: hsl(142 72% 48%);
+  --radius: 0.85rem;
+}
+
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11", "tnum";
+    letter-spacing: -0.012em;
+  }
+}
+
+/* Refined Quiet Surfaces & Tabular Numbers */
+.glass-panel {
+  background: #111613;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tabular-figures {
+  font-variant-numeric: tabular-nums;
+}
+
+.bg-grid-pattern {
+  background-size: 36px 36px;
+  background-image: 
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+}
+
+.bg-radial-gradient {
+  background: radial-gradient(circle at 50% 0%, rgba(38, 199, 100, 0.14) 0%, transparent 65%);
+}
+
+/* Interactive micro-interaction utilities */
+button, a {
+  transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out), background-color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.98);
+}

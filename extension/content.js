@@ -1,0 +1,123 @@
+// Content script bridging Aetheron Web Dashboard and Chrome Extension
+// Supports Production, Staging, Localhost, Google OAuth, and Dynamic Origins
+
+console.log("⚡ Aetheron Content Script loaded on", window.location.href);
+
+// Helper to extract active session from page localStorage (including Supabase OAuth sessions)
+function extractActivePageSession() {
+  try {
+    const currentOrigin = window.location.origin;
+
+    // 1. Check custom Aetheron cache
+    const customRaw =
+      localStorage.getItem("aetheron_auth_user") ||
+      localStorage.getItem("grass_auth_user");
+    if (customRaw) {
+      const parsed = JSON.parse(customRaw);
+      if (parsed && (parsed.email || parsed.userEmail)) {
+        return {
+          userId: parsed.uid || parsed.userId || "",
+          userEmail: parsed.email || parsed.userEmail || "",
+          referralCode:
+            parsed.referralCode ||
+            `AETH-${(parsed.uid || parsed.userId || "NODE").slice(0, 6).toUpperCase()}`,
+          token: parsed.token || "",
+          portalOrigin: currentOrigin,
+        };
+      }
+    }
+
+    // 2. Scan Supabase default keys for Google/OAuth sessions
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith("sb-") && key.endsWith("-auth-token")) {
+        const item = JSON.parse(localStorage.getItem(key) || "{}");
+        const user = item.user;
+        const token = item.access_token;
+        if (user && user.email) {
+          return {
+            userId: user.id || "",
+            userEmail: user.email,
+            referralCode: `AETH-${(user.id || "NODE").slice(0, 6).toUpperCase()}`,
+            token: token || "",
+            portalOrigin: currentOrigin,
+          };
+        }
+      }
+    }
+  } catch (e) {
+    console.debug("Session extraction check:", e);
+  }
+  return null;
+}
+
+// 1. Listen for direct messages from extension popup or background worker
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action === "query_page_auth") {
+    const session = extractActivePageSession();
+    if (session) {
+      sendResponse({ success: true, payload: session });
+    } else {
+      sendResponse({
+        success: false,
+        error: "No active authenticated dashboard session found in this tab.",
+      });
+    }
+    return true;
+  }
+});
+
+// 2. Listen for window broadcast events dispatched from the Web Dashboard
+window.addEventListener("message", (event) => {
+  if (event.source !== window) return;
+
+  if (
+    event.data &&
+    (event.data.type === "AETHERON_AUTH_SYNC" ||
+      event.data.type === "AETHERON_MANUAL_PUSH_SYNC" ||
+      event.data.type === "GRASS_AUTH_SYNC")
+  ) {
+    const p = event.data.payload;
+    if (p && (p.email || p.userEmail)) {
+      const payload = {
+        userId: p.uid || p.userId || "",
+        userEmail: p.email || p.userEmail,
+        referralCode:
+          p.referralCode ||
+          `AETH-${(p.uid || p.userId || "NODE").slice(0, 6).toUpperCase()}`,
+        token: p.token || "",
+        portalOrigin: window.location.origin,
+      };
+
+      chrome.runtime.sendMessage(
+        { action: "auth_sync", payload },
+        (res) => {
+          if (res?.status === "synced") {
+            window.postMessage({ type: "AETHERON_EXTENSION_SYNC_CONFIRMED" }, "*");
+          }
+        }
+      );
+    }
+  }
+
+  // Handle explicit logout from web dashboard
+  if (event.data && event.data.type === "AETHERON_LOGOUT") {
+    chrome.runtime.sendMessage({ action: "logout" });
+  }
+});
+
+// 3. Initial sync check on page load
+function initialSessionPush() {
+  const session = extractActivePageSession();
+  if (session && session.userEmail) {
+    chrome.runtime.sendMessage({ action: "auth_sync", payload: session }, () => {
+      if (chrome.runtime.lastError) {}
+    });
+  }
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initialSessionPush);
+} else {
+  initialSessionPush();
+}
