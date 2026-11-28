@@ -19,7 +19,9 @@
     {
       "matches": [
         "https://*.aetheronnode.com/*",
-        "https://aetheronnode.com/*"
+        "https://aetheronnode.com/*",
+        "http://localhost:*/*",
+        "http://127.0.0.1:*/*"
       ],
       "js": [
         "config.js",
@@ -35,6 +37,8 @@
   "host_permissions": [
     "https://*.aetheronnode.com/*",
     "https://aetheronnode.com/*",
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*",
     "https://nudkbpzdqeflbiizogwk.supabase.co/*"
   ],
   "icons": {

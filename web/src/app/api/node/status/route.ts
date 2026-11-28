@@ -3,6 +3,7 @@ import { getFleetState, calculateRank, generateMonthEpochData, seedDemoState } f
 import { verifyRequestUser } from "@/lib/auth";
 import { fetchUserNodes, fetchUserDailyStats, seedUserBaselineToSupabase, fetchProfileStreak, userScopedClient } from "@/lib/supabase";
 import { getReferralSummary } from "@/lib/referrals";
+import { getEpochForMonthOffset, getEpochInfo } from "@/lib/epoch";
 
 // Always hit Supabase live for the authenticated user — never serve a cached or
 // stale snapshot that could overwrite newer points on the client.
@@ -20,6 +21,13 @@ function demoSeedEnabled(): boolean {
 
 // GET /api/node/status
 // Returns active node status, connected fleet devices, multi-month epoch statistics, and points for the authenticated user.
+// In-memory 5s TTL response cache to debounce simultaneous web + extension queries
+interface StatusCacheEntry {
+  payload: any;
+  cachedAt: number;
+}
+const statusMemoryCache = new Map<string, StatusCacheEntry>();
+
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const monthOffset = parseInt(searchParams.get("monthOffset") || "0", 10);
@@ -37,6 +45,15 @@ export async function GET(req: Request) {
   }
 
   const { userId, email: userEmail, token } = user;
+
+  // Short-circuit if cached within 5 seconds for the same user and month
+  const cacheKey = `${userId}_${monthOffset}`;
+  const cached = statusMemoryCache.get(cacheKey);
+  if (cached && Date.now() - cached.cachedAt < 5000) {
+    return NextResponse.json(cached.payload, {
+      headers: { "Cache-Control": "private, max-age=5, stale-while-revalidate=10" },
+    });
+  }
 
   const state = getFleetState(userId, userEmail);
 
@@ -166,11 +183,17 @@ export async function GET(req: Request) {
   let totalPoints = Math.round(effectivePoints + referralEarnings + welcomePoints);
   let rank = calculateRank(totalPoints);
 
-  // Connection streak (drives the server-side uptime multiplier).
+  // Connection streak and daily claim state
   let streakDays = 0;
+  let lastStreakDate: string | null = null;
+  let lastDailyClaimDate: string | null = null;
   try {
     const prof = await fetchProfileStreak(token, userId);
-    if (prof) streakDays = prof.streakDays;
+    if (prof) {
+      streakDays = prof.currentStreak ?? prof.streakDays ?? 0;
+      lastStreakDate = prof.lastStreakDate;
+      lastDailyClaimDate = prof.lastDailyClaimDate;
+    }
   } catch {
     // streak is best-effort display only
   }
@@ -223,7 +246,7 @@ export async function GET(req: Request) {
   // per-day bars. Missing days stay 0 (clean 30-bar chart). Never uses serverless
   // memory for history.
   try {
-    const epochForMonth = monthOffset === 0 ? 1 : monthOffset < 0 ? 0 : 2;
+    const epochForMonth = monthData.epochNumber;
     const client = userScopedClient(token);
     const { data: dayRows } = await client
       .from("daily_epoch_stats")
@@ -273,11 +296,23 @@ export async function GET(req: Request) {
     // keep the zero-filled series if the DB read fails
   }
 
-  const todayPoints = monthData.dailyStats.find((d) => d.isLive)?.totalPoints ?? 0;
+  const todayStat = monthData.dailyStats.find((d) => d.isLive);
+  const todayPoints = todayStat?.totalPoints ?? 0;
+  const todayUptimeMinutes = todayStat
+    ? Math.round(todayStat.uptimeHours * 60)
+    : Math.round((node.uptimeSeconds || 0) / 60);
 
-  return NextResponse.json({
+  const todayUtc = new Date().toISOString().split("T")[0];
+  const alreadyClaimedToday = lastDailyClaimDate === todayUtc;
+  const canClaimToday = todayUptimeMinutes >= 30 && !alreadyClaimedToday;
+
+  const currentEpochInfo = getEpochInfo();
+
+  const resultPayload = {
     success: true,
     epoch: monthData.epochNumber,
+    epochLabel: `Epoch ${monthData.epochNumber}`,
+    epochInfo: currentEpochInfo,
     node,
     fleet: {
       totalDevices: devices.length,
@@ -292,23 +327,51 @@ export async function GET(req: Request) {
       currentMiningRatePerMin: liveRatePerMin,
     },
     selectedMonth: monthData,
-    availableMonths: [
-      { offset: -1, key: "2026-10", name: "October 2026", badge: "Epoch 0 (Archived)", status: "archived" },
-      { offset: 0, key: "2026-11", name: "November 2026", badge: "Epoch 1 (Live)", status: "active" },
-      { offset: 1, key: "2026-12", name: "December 2026", badge: "Epoch 2 (Upcoming)", status: "upcoming" },
-    ],
+    availableMonths: [-1, 0, 1].map((offset) => {
+      const info = getEpochForMonthOffset(offset);
+      return {
+        offset,
+        key: info.monthKey,
+        name: info.monthName,
+        badge: `${info.epochLabel} (${info.status === "active" ? "Live" : info.status === "archived" ? "Archived" : "Upcoming"})`,
+        status: info.status,
+      };
+    }),
     epochDailyStats: monthData,
     totalPoints,
     todayPoints,
     rank,
     streak: {
       days: streakDays,
-      multiplier: streakDays >= 7 ? 1.2 : streakDays >= 3 ? 1.1 : 1.0,
+      multiplier: Math.min(1.25, Math.round((1.00 + Math.max(0, streakDays - 1) * 0.0416) * 100) / 100),
+      lastStreakDate,
+      lastDailyClaimDate,
+    },
+    dailyClaim: {
+      eligible: canClaimToday,
+      alreadyClaimed: alreadyClaimedToday,
+      todayUptimeMinutes,
+      requiredMinutes: 30,
+      rewardPoints: 50,
+      lastDailyClaimDate,
     },
     referralSummary: {
       totalReferrals,
       totalReferralEarnings: referralEarnings,
     },
     timestamp: Date.now(),
-  }, { headers: { "Cache-Control": "no-store, max-age=0" } });
+  };
+
+  // Cache in memory for 5 seconds to absorb simultaneous dashboard + extension polling
+  statusMemoryCache.set(cacheKey, { payload: resultPayload, cachedAt: Date.now() });
+  if (statusMemoryCache.size > 5000) {
+    const cutoff = Date.now() - 10000;
+    for (const [k, v] of statusMemoryCache) {
+      if (v.cachedAt < cutoff) statusMemoryCache.delete(k);
+    }
+  }
+
+  return NextResponse.json(resultPayload, {
+    headers: { "Cache-Control": "private, max-age=5, stale-while-revalidate=10" },
+  });
 }

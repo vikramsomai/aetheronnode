@@ -1,32 +1,50 @@
 {
   "manifest_version": 3,
-  "name": "Lamabon Extension",
-  "version": "1.0.0",
-  "description": "Monetize your unused network bandwidth seamlessly in the background.",
+  "name": "Aetheron Node — Web Reliability Protocol",
+  "version": "2.2.1",
+  "description": "Companion for the Aetheron Node dashboard. Benchmark residential uptime and public-endpoint latency, and view Epoch 1 rewards.",
   "action": {
     "default_popup": "popup.html",
     "default_icon": {
-      "16": "icon16.png",
-      "48": "icon48.png",
-      "128": "icon128.png"
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
     }
   },
   "background": {
     "service_worker": "background.js"
   },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.aetheronnode.com/*",
+        "https://aetheronnode.com/*",
+        "http://localhost:*/*",
+        "http://127.0.0.1:*/*"
+      ],
+      "js": [
+        "config.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
   "permissions": [
     "storage",
     "alarms"
   ],
-  "content_scripts": [
-    {
-      "matches": ["http://localhost:3000/*"],
-      "js": ["content.js"],
-      "run_at": "document_start"
-    }
-  ],
   "host_permissions": [
-    "https://api.lamabon.example/*",
-    "http://localhost:3000/*"
-  ]
+    "https://*.aetheronnode.com/*",
+    "https://aetheronnode.com/*",
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*",
+    "https://nudkbpzdqeflbiizogwk.supabase.co/*"
+  ],
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
 }

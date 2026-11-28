@@ -40,14 +40,11 @@ export default function AuthSync() {
           "*"
         );
       } else {
-        const wasSignedIn = lastUidRef.current !== null;
         lastUidRef.current = null;
         localStorage.removeItem("aetheron_auth_user");
         localStorage.removeItem("grass_auth_user");
-        // Tell the extension to clear the stored session and stop the node.
-        if (wasSignedIn) {
-          window.postMessage({ type: "AETHERON_AUTH_LOGOUT" }, "*");
-        }
+        // NOTE: The Chrome extension runs as an independent residential node.
+        // Logging out of the web dashboard does NOT log out or stop the extension.
       }
     };
 

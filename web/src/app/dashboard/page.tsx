@@ -23,11 +23,15 @@ import {
   TrendingUp,
   Gift,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Flame,
+  Sparkles,
+  Clock
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/clientFetch";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
+import { getEpochInfo, getEpochForMonthOffset } from "@/lib/epoch";
 
 interface DailyEpochStat {
   date: string;
@@ -65,6 +69,7 @@ interface DeviceNode {
 interface NodeStatusResponse {
   success: boolean;
   epoch: number;
+  epochLabel?: string;
   node: {
     nodeId: string;
     userId: string;
@@ -138,6 +143,16 @@ interface NodeStatusResponse {
   streak?: {
     days: number;
     multiplier: number;
+    lastStreakDate?: string | null;
+    lastDailyClaimDate?: string | null;
+  };
+  dailyClaim?: {
+    eligible: boolean;
+    alreadyClaimed: boolean;
+    todayUptimeMinutes: number;
+    requiredMinutes: number;
+    rewardPoints: number;
+    lastDailyClaimDate: string | null;
   };
   referralSummary: {
     totalReferrals: number;
@@ -156,10 +171,43 @@ export default function DashboardPage() {
   const [hoveredDay, setHoveredDay] = useState<DailyEpochStat | null>(null);
   const [selectedMonthOffset, setSelectedMonthOffset] = useState<number>(0);
   const [viewRange, setViewRange] = useState<"7d" | "14d" | "all">("7d");
+  const [claiming, setClaiming] = useState(false);
+  const [claimFeedback, setClaimFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+
+  const handleClaimDailyBonus = async () => {
+    if (claiming) return;
+    setClaiming(true);
+    setClaimFeedback(null);
+    try {
+      const res = await authedFetch("/api/node/daily-claim", { method: "POST" });
+      const result = await res.json();
+      if (res.ok && result.success) {
+        setClaimFeedback({
+          type: "success",
+          message: `Claimed +50 Aether Points! New total: ${Number(result.new_total_points).toLocaleString()} pts.`,
+        });
+        await fetchStatus();
+      } else {
+        setClaimFeedback({
+          type: "error",
+          message: result.error || "Unable to claim bonus at this time.",
+        });
+      }
+    } catch (err: any) {
+      setClaimFeedback({
+        type: "error",
+        message: err?.message || "Network error claiming daily bonus.",
+      });
+    } finally {
+      setClaiming(false);
+    }
+  };
 
   // Stable ref for the authenticated user to prevent infinite effect triggers
   const userRef = useRef<SupabaseUser | null>(null);
-  userRef.current = user;
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   // Stable status fetcher that doesn't re-instantiate on state updates
   const fetchStatus = useCallback(async (activeUser?: SupabaseUser | null, monthOffset = selectedMonthOffset) => {
@@ -366,7 +414,7 @@ export default function DashboardPage() {
             <div className="flex items-center gap-2">
               <span className="font-medium text-sm text-[#f2f7f4]">Genesis Tier: {data?.rank?.name || "Iron"}</span>
               <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-white/[0.04] text-[#83948a] border border-white/[0.06]">
-                Epoch 1
+                {data?.epochLabel || getEpochInfo().epochLabel}
               </span>
             </div>
             <div className="text-xs text-[#83948a] mt-0.5">
@@ -420,6 +468,110 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* Daily Uptime Streak & 1-Click Daily Claim Bonus Card */}
+      <div className="p-4 sm:p-5 rounded-xl bg-gradient-to-r from-[#121814] via-[#141d17] to-[#121814] border border-white/[0.08] relative overflow-hidden">
+        <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-[#26c764]/40 to-transparent" />
+        
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5">
+            <div className="w-10 h-10 rounded-xl bg-[#26c764]/10 border border-[#26c764]/25 flex items-center justify-center text-[#26c764] flex-shrink-0">
+              <Flame size={20} className="text-[#26c764]" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-sm text-[#f2f7f4]">
+                  {data?.streak?.days ? `${data.streak.days}-Day Active Streak` : "Daily Uptime Streak"}
+                </span>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#26c764]/10 text-[#26c764] border border-[#26c764]/20 font-semibold">
+                  {data?.streak?.multiplier ? `${data.streak.multiplier.toFixed(2)}x Multiplier` : "1.00x Boost"}
+                </span>
+                <span className="text-[11px] text-[#83948a] font-medium">
+                  • +50 pts Daily Reward
+                </span>
+              </div>
+              <p className="text-xs text-[#83948a] mt-1">
+                Log at least 30 minutes of verified node uptime today to increase your streak multiplier and claim your daily reward.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 lg:gap-4 flex-shrink-0">
+            {/* Uptime Goal Progress Indicator */}
+            <div className="bg-black/40 border border-white/[0.06] rounded-lg px-3.5 py-2 min-w-[170px]">
+              <div className="flex items-center justify-between text-[11px] mb-1.5">
+                <span className="text-[#83948a]">Daily Node Goal</span>
+                <span className="font-mono text-[#f2f7f4] font-medium">
+                  {Math.min(30, data?.dailyClaim?.todayUptimeMinutes ?? 0)} / 30m
+                </span>
+              </div>
+              <div className="w-full bg-white/[0.08] h-1.5 rounded-full overflow-hidden">
+                <div
+                  className="bg-[#26c764] h-full transition-all duration-300"
+                  style={{
+                    width: `${Math.min(100, Math.round(((data?.dailyClaim?.todayUptimeMinutes ?? 0) / 30) * 100))}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* 1-Click Claim Action Button */}
+            <button
+              onClick={handleClaimDailyBonus}
+              disabled={claiming || !data?.dailyClaim?.eligible}
+              className={`px-4 py-2.5 rounded-xl font-medium text-xs flex items-center justify-center gap-2 transition-all ${
+                data?.dailyClaim?.alreadyClaimed
+                  ? "bg-white/[0.04] text-[#83948a] border border-white/[0.08] cursor-default"
+                  : data?.dailyClaim?.eligible
+                  ? "bg-[#26c764] hover:bg-[#20b358] text-[#041007] font-semibold shadow-md active:scale-95 cursor-pointer"
+                  : "bg-white/[0.05] text-[#83948a] border border-white/[0.08] cursor-not-allowed opacity-60"
+              }`}
+            >
+              {data?.dailyClaim?.alreadyClaimed ? (
+                <>
+                  <CheckCircle2 size={14} className="text-[#26c764]" />
+                  <span>Claimed Today (+50 pts)</span>
+                </>
+              ) : claiming ? (
+                <>
+                  <RefreshCw size={14} className="animate-spin text-[#041007]" />
+                  <span>Claiming...</span>
+                </>
+              ) : data?.dailyClaim?.eligible ? (
+                <>
+                  <Sparkles size={14} className="text-[#041007]" />
+                  <span>Claim Daily Bonus (+50 pts)</span>
+                </>
+              ) : (
+                <>
+                  <Clock size={14} />
+                  <span>
+                    Need {Math.max(0, 30 - (data?.dailyClaim?.todayUptimeMinutes ?? 0))}m more
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {claimFeedback && (
+          <div
+            className={`mt-3 p-2.5 rounded-lg text-xs flex items-center justify-between border ${
+              claimFeedback.type === "success"
+                ? "bg-[#26c764]/10 border-[#26c764]/30 text-[#26c764]"
+                : "bg-red-500/10 border-red-500/30 text-red-400"
+            }`}
+          >
+            <span>{claimFeedback.message}</span>
+            <button
+              onClick={() => setClaimFeedback(null)}
+              className="text-[11px] underline opacity-80 hover:opacity-100 ml-2 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {stats.map((stat, i) => {
@@ -457,26 +609,22 @@ export default function DashboardPage() {
             <div className="flex items-center gap-2">
               <BarChart3 size={16} className="text-[#26c764]" />
               <h3 className="text-sm font-medium text-[#f2f7f4]">
-                {selectedMonthOffset === -1 
-                  ? "Epoch 0 Daily Statistics (Archived)" 
-                  : selectedMonthOffset === 1 
-                  ? "Epoch 2 Daily Statistics (Upcoming)" 
-                  : "Epoch 1 Daily Statistics"}
+                {data?.selectedMonth?.badge || `${getEpochForMonthOffset(selectedMonthOffset).epochLabel} Daily Statistics`}
               </h3>
               <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.06] text-[#83948a]">
                 {selectedMonthOffset === 0
-                  ? `Day ${data?.epochDailyStats?.currentDay || 27} of ${data?.epochDailyStats?.totalDays || 30}`
+                  ? `Day ${data?.selectedMonth?.currentDay || getEpochInfo().currentDayOfEpoch} of ${data?.selectedMonth?.totalDays || getEpochInfo().daysInEpoch}`
                   : selectedMonthOffset < 0
                   ? "Snapshot Finalized"
-                  : "Starts Dec 1, 2026"}
+                  : `Starts ${getEpochForMonthOffset(selectedMonthOffset).monthShort} 1, ${getEpochForMonthOffset(selectedMonthOffset).startOfEpoch.getUTCFullYear()}`}
               </span>
             </div>
             <p className="text-xs text-[#83948a] mt-0.5">
               {selectedMonthOffset === 0
                 ? "Verified daily point harvests across Uptime, Bandwidth, and Referral tiers."
                 : selectedMonthOffset < 0
-                ? "Concluded Epoch 0 Closed Beta ledger archive."
-                : "Projected allocations and 2.0x multiplier roadmap for Epoch 2."}
+                ? "Concluded closed epoch ledger archive."
+                : `Projected allocations and 2.0x multiplier roadmap for ${getEpochForMonthOffset(selectedMonthOffset).epochLabel}.`}
             </p>
           </div>
 
@@ -492,11 +640,14 @@ export default function DashboardPage() {
                 <ChevronLeft size={13} />
               </button>
 
-              {[
-                { offset: -1, label: "Oct 2026", badge: "Archive" },
-                { offset: 0, label: "Nov 2026", badge: "Live" },
-                { offset: 1, label: "Dec 2026", badge: "Upcoming" },
-              ].map((m) => (
+              {[-1, 0, 1].map((offset) => {
+                const info = getEpochForMonthOffset(offset);
+                return {
+                  offset,
+                  label: `${info.monthShort} ${info.startOfEpoch.getUTCFullYear()}`,
+                  badge: info.status === "active" ? "Live" : info.status === "archived" ? "Archive" : "Upcoming",
+                };
+              }).map((m) => (
                 <button
                   key={m.offset}
                   onClick={() => handleMonthChange(m.offset)}
@@ -572,7 +723,9 @@ export default function DashboardPage() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="p-3 rounded-lg bg-[#0e1310] border border-white/[0.05] space-y-0.5">
             <span className="text-[11px] text-[#83948a]">
-              {selectedMonthOffset === -1 ? "Epoch 0 Cumulative" : selectedMonthOffset === 1 ? "Epoch 2 Projected" : "Epoch Cumulative"}
+              {selectedMonthOffset === 0
+                ? `${getEpochInfo().epochLabel} Cumulative`
+                : `${getEpochForMonthOffset(selectedMonthOffset).epochLabel} ${selectedMonthOffset < 0 ? "Cumulative" : "Projected"}`}
             </span>
             <div className="text-sm font-medium font-mono text-[#f2f7f4] tabular-nums">
               {(data?.epochDailyStats?.cumulativeEpochPoints || 0).toLocaleString()} pts
@@ -598,8 +751,8 @@ export default function DashboardPage() {
               {selectedMonthOffset === 0 
                 ? `+${(liveDay?.totalPoints ?? 0).toFixed(1)} pts (Live)`
                 : selectedMonthOffset < 0
-                ? "31 Days Verified"
-                : "Starts Dec 1 (2.0x)"}
+                ? `${getEpochForMonthOffset(selectedMonthOffset).daysInEpoch} Days Verified`
+                : `Starts ${getEpochForMonthOffset(selectedMonthOffset).monthShort} 1 (2.0x)`}
             </div>
           </div>
         </div>
@@ -716,7 +869,7 @@ export default function DashboardPage() {
               <Zap size={15} className="text-[#26c764]" />
               <h3 className="text-sm font-medium text-[#f2f7f4]">Node Telemetry Engine</h3>
               <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-white/[0.04] text-[#83948a] border border-white/[0.06]">
-                Epoch 1
+                {data?.epochLabel || getEpochInfo().epochLabel}
               </span>
             </div>
             <p className="text-xs text-[#83948a] mt-0.5">

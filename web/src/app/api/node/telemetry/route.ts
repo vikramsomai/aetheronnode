@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { updateGrassNode, toggleFleetDevice, getFleetState } from "@/lib/nodeStore";
 import { recordNodeHeartbeatRpc, setNodeConnectionRpc, fetchUserNodes, userScopedClient } from "@/lib/supabase";
 import { verifyRequestUser } from "@/lib/auth";
+import { getEpochInfo } from "@/lib/epoch";
 
 // POST /api/node/telemetry
 // Receives heartbeat, device toggle, and telemetry from Chrome extension or desktop node.
@@ -11,7 +12,7 @@ import { verifyRequestUser } from "@/lib/auth";
 // residential+quality gate, 3-tier referral propagation) in one transaction.
 
 const MAX_DEVICES_PER_USER = 3;
-const HEARTBEAT_MIN_INTERVAL_MS = 20000; // 20s per (user, device) cooldown (anti-sybil)
+const HEARTBEAT_MIN_INTERVAL_MS = 35000; // 35s per (user, device) cooldown (scaled for 60s heartbeats)
 
 // Best-effort per-instance rate limiter. Serverless instances keep their own map;
 // the DB-side elapsed-time cap in the RPC is the authoritative anti-replay guard.
@@ -74,7 +75,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const { action, deviceId, nodeId, networkQuality, isConnected, deviceType } = body;
+  const { action, deviceId, nodeId, networkQuality, isConnected, deviceType, addedMb } = body;
   const { userId, email: userEmail, token } = user;
 
   try {
@@ -141,6 +142,13 @@ export async function POST(req: Request) {
     const devType =
       deviceType === "desktop" || deviceType === "mobile" ? deviceType : "extension";
 
+    const sanitizedAddedMb =
+      typeof addedMb === "number" && addedMb >= 0
+        ? Math.min(25, Math.round(addedMb * 10) / 10)
+        : connectBool
+        ? Math.round((1.2 * (sanitizedQuality / 100)) * 10) / 10
+        : 0;
+
     // Authoritative heartbeat: telemetry + daily stats + profile + referral in one TX.
     const result = await recordNodeHeartbeatRpc(token, {
       userId,
@@ -157,6 +165,7 @@ export async function POST(req: Request) {
       ipType,
       quality: sanitizedQuality,
       isConnected: connectBool,
+      addedMb: sanitizedAddedMb,
     });
 
     // Keep the in-memory fleet cache warm for the immediate response/fleet view.
@@ -171,6 +180,7 @@ export async function POST(req: Request) {
         networkQuality: sanitizedQuality,
         isConnected: connectBool,
         deviceType: devType,
+        dataProcessedMB: sanitizedAddedMb,
       },
       userId
     );
@@ -224,15 +234,39 @@ export async function POST(req: Request) {
         });
         if (!upsertErr) {
           persisted = true;
+          // Also upsert daily_epoch_stats row with dynamic calendar-month epoch
+          const epochInfo = getEpochInfo();
+          await client.from("daily_epoch_stats").upsert(
+            {
+              user_id: userId,
+              epoch: epochInfo.epochNumber,
+              day_number: epochInfo.currentDayOfEpoch,
+              date_label: `${epochInfo.monthShort} ${epochInfo.currentDayOfEpoch}`,
+              uptime_hours: Math.round(((updatedNode.uptimeSeconds || 0) / 3600) * 10) / 10,
+              data_mb: Math.round((updatedNode.dataProcessedMB || 0) * 10) / 10,
+              uptime_points: updatedNode.uptimePoints,
+              bandwidth_points: updatedNode.networkPoints,
+              referral_points: 0,
+              total_points: updatedNode.epochEarnings,
+              is_live: true,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "user_id,epoch,day_number" }
+          );
         }
       } catch (err: any) {
         console.warn("Direct node_telemetry upsert fallback:", err?.message || err);
       }
     }
 
+    const currentEpochInfo = getEpochInfo();
+
     return NextResponse.json({
       success: true,
       persisted,
+      epoch: currentEpochInfo.epochNumber,
+      epochLabel: currentEpochInfo.epochLabel,
+      epochInfo: currentEpochInfo,
       node: nodePayload,
       todayPoints: result?.today_points ?? nodePayload.networkPoints ?? 0,
       // Canonical top-level fields consumed by the Chrome extension background worker.
@@ -242,6 +276,10 @@ export async function POST(req: Request) {
       network_quality: result?.network_quality ?? nodePayload.networkQuality ?? 0,
       is_connected: result?.is_connected ?? nodePayload.isConnected ?? false,
       rate_per_min: Math.round(1.25 * ((nodePayload.networkQuality || 0) / 100) * 100) / 100,
+      streak: {
+        days: result?.current_streak ?? result?.streak_days ?? 0,
+        multiplier: result?.streak_multiplier ?? 1.0,
+      },
       profile: result
         ? { totalPoints: result.profile_total_points, rankName: result.rank_name }
         : undefined,

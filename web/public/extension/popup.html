@@ -1,354 +1,841 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Lamabon - Work Account</title>
-  <style>
-    :root {
-      --bg: #111111;
-      --card: #1c1c1c;
-      --primary: #facc15;
-      --primary-hover: #eab308;
-      --text: #f0fdf4;
-      --muted: #fef08a;
-      --border: rgba(255, 255, 255, 0.08);
-    }
-    body {
-      margin: 0;
-      padding: 20px;
-      width: 320px;
-      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background-color: var(--bg);
-      color: var(--text);
-      box-sizing: border-box;
-    }
-    .header {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 24px;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 16px;
-    }
-    .logo {
-      width: 28px;
-      height: 28px;
-      background: linear-gradient(135deg, #facc15, #eab308);
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 0 15px rgba(250, 204, 21, 0.4);
-    }
-    .logo-icon {
-      width: 16px;
-      height: 16px;
-      stroke: var(--bg);
-      stroke-width: 2.5;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      fill: none;
-    }
-    h1 {
-      font-size: 18px;
-      margin: 0;
-      font-weight: 600;
-      letter-spacing: -0.5px;
-    }
-    
-    /* Login View */
-    #loginView {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-    .login-title {
-      font-size: 14px;
-      color: var(--muted);
-      margin-bottom: 8px;
-      font-weight: 500;
-    }
-    .input-group {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .input-group label {
-      font-size: 12px;
-      color: var(--text);
-      opacity: 0.8;
-    }
-    .input-group input {
-      background-color: rgba(255, 255, 255, 0.03);
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 12px;
-      border-radius: 8px;
-      font-size: 14px;
-      outline: none;
-      transition: border-color 0.2s, box-shadow 0.2s;
-    }
-    .input-group input:focus {
-      border-color: var(--primary);
-      box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.2);
-    }
-    .error-msg {
-      color: #ef4444;
-      font-size: 12px;
-      display: none;
-      margin-top: -8px;
-    }
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aetheron Node</title>
+    <style>
+      :root {
+        --bg-base: #0b0f0d;
+        --bg-surface: #121814;
+        --bg-surface-elevated: #162019;
+        --border-subtle: rgba(255, 255, 255, 0.08);
+        --border-hover: rgba(255, 255, 255, 0.16);
+        --primary: #26c764;
+        --text-primary: #f2f7f4;
+        --text-muted: #83948a;
+        --text-dim: #54645b;
+        --destructive: #e5484d;
+        --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      }
 
-    /* Dashboard View */
-    #dashboardView {
-      display: none;
-      flex-direction: column;
-    }
-    .status-card {
-      background: linear-gradient(145deg, var(--card), #222);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px;
-      text-align: center;
-      margin-bottom: 16px;
-      position: relative;
-      overflow: hidden;
-    }
-    .status-card::before {
-      content: '';
-      position: absolute;
-      top: -50%;
-      left: -50%;
-      width: 200%;
-      height: 200%;
-      background: radial-gradient(circle, rgba(250, 204, 21,0.05) 0%, transparent 60%);
-      pointer-events: none;
-    }
-    .status-indicator {
-      display: inline-block;
-      width: 10px;
-      height: 10px;
-      background-color: var(--primary);
-      border-radius: 50%;
-      margin-right: 8px;
-      box-shadow: 0 0 10px var(--primary);
-      animation: pulse 2s infinite;
-    }
-    @keyframes pulse {
-      0% { opacity: 1; box-shadow: 0 0 8px var(--primary); }
-      50% { opacity: 0.4; box-shadow: 0 0 2px var(--primary); }
-      100% { opacity: 1; box-shadow: 0 0 8px var(--primary); }
-    }
-    .status-text {
-      font-size: 14px;
-      font-weight: 500;
-    }
-    .points {
-      font-size: 36px;
-      font-weight: 800;
-      margin: 16px 0 4px;
-      color: var(--primary);
-      text-shadow: 0 0 20px rgba(250, 204, 21,0.4);
-      letter-spacing: -1px;
-    }
-    .points-label {
-      font-size: 12px;
-      color: var(--muted);
-      opacity: 0.8;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-    .details {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-    .detail-item {
-      background-color: rgba(255,255,255,0.02);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px 8px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 4px;
-    }
-    .detail-value {
-      font-weight: 600;
-      color: var(--text);
-      font-size: 14px;
-    }
-    .detail-label {
-      color: var(--muted);
-      opacity: 0.6;
-      font-size: 11px;
-      text-transform: uppercase;
-    }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
 
-    /* Buttons */
-    .btn {
-      display: block;
-      width: 100%;
-      padding: 12px;
-      background-color: var(--primary);
-      color: var(--bg);
-      border: none;
-      border-radius: 8px;
-      text-align: center;
-      text-decoration: none;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    .btn:hover {
-      background-color: var(--primary-hover);
-      transform: translateY(-1px);
-    }
-    .btn:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-      transform: none;
-    }
-    .btn-secondary {
-      background-color: transparent;
-      color: var(--text);
-      border: 1px solid var(--border);
-      margin-top: 8px;
-    }
-    .btn-secondary:hover {
-      background-color: rgba(255,255,255,0.05);
-      border-color: rgba(255,255,255,0.1);
-    }
-    .user-info {
-      font-size: 12px;
-      color: var(--muted);
-      text-align: center;
-      margin-bottom: 12px;
-      opacity: 0.8;
-    }
-  </style>
-</head>
-<body>
+      body {
+        background: var(--bg-base);
+        color: var(--text-primary);
+        width: 360px;
+        min-height: 560px;
+        border-radius: 12px;
+        overflow-x: hidden;
+        user-select: none;
+        letter-spacing: -0.012em;
+      }
 
-  <div class="header">
-    <div class="logo">
-      <svg class="logo-icon" viewBox="0 0 24 24">
-        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"></path>
-        <path d="M12 8v4l3 3"></path>
-      </svg>
-    </div>
-    <h1>Lamabon</h1>
-  </div>
+      .app-shell {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        min-height: 560px;
+      }
 
-  <!-- Login View -->
-  <div id="loginView">
-    <div class="login-title">Secure Account Login</div>
-    <div class="input-group">
-      <label for="loginEmail">Email Address</label>
-      <input type="email" id="loginEmail" placeholder="name@example.com">
-    </div>
-    <div class="input-group">
-      <label for="loginPassword">Password</label>
-      <input type="password" id="loginPassword" placeholder="••••••••">
-    </div>
-    <div id="loginErrorMsg" class="error-msg"></div>
-    <button class="btn" id="loginBtn">Authenticate to Network</button>
-    <div style="text-align: center; margin-top: 16px; font-size: 12px;">
-      Don't have an account? <a href="#" id="toSignup" style="color: var(--primary); text-decoration: none; font-weight: 600;">Join Now</a>
-    </div>
-  </div>
+      /* Header */
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 16px 12px;
+        border-bottom: 1px solid var(--border-subtle);
+      }
 
-  <!-- Signup View -->
-  <div id="signupView" style="display: none; flex-direction: column; gap: 16px;">
-    <div class="login-title">Create New Account</div>
-    <div class="input-group">
-      <label for="signupUsername">Username</label>
-      <input type="text" id="signupUsername" placeholder="johndoe">
-    </div>
-    <div class="input-group">
-      <label for="signupEmail">Email Address</label>
-      <input type="email" id="signupEmail" placeholder="name@example.com">
-    </div>
-    <div class="input-group">
-      <label for="signupPassword">Password</label>
-      <input type="password" id="signupPassword" placeholder="••••••••">
-    </div>
-    <div id="signupErrorMsg" class="error-msg"></div>
-    <button class="btn" id="signupBtn">Join Network</button>
-    <div style="text-align: center; margin-top: 16px; font-size: 12px;">
-      Already have an account? <a href="#" id="toLogin" style="color: var(--primary); text-decoration: none; font-weight: 600;">Sign In</a>
-    </div>
-  </div>
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
 
-  <!-- Dashboard View -->
-  <div id="dashboardView" style="display: none; flex-direction: column; gap: 20px;">
-    <div id="userEmailDisplay" style="font-size: 13px; color: #a1a1aa; text-align: center; margin-bottom: 4px;">Logged in as: ...</div>
-    
-    <!-- Main Card -->
-    <div class="glass-panel" style="padding: 30px 20px; text-align: center; border: 1px solid rgba(250, 204, 21, 0.2); background: linear-gradient(180deg, rgba(250, 204, 21, 0.05) 0%, transparent 100%);">
-      <div style="display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; color: var(--primary); margin-bottom: 16px;">
-        <div id="statusDot" class="yellow-glow" style="width: 8px; height: 8px; background: var(--primary); border-radius: 50%;"></div>
-        <span id="statusText">Connected to Network</span>
+      .brand-icon {
+        width: 30px;
+        height: 30px;
+        border-radius: 7px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+
+      .brand-icon img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+
+      .brand-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text-primary);
+        line-height: 1.1;
+      }
+
+      .brand-subtitle {
+        font-size: 10px;
+        color: var(--text-muted);
+        font-weight: 500;
+      }
+
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .icon-btn {
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid var(--border-subtle);
+        border-radius: 8px;
+        padding: 6px 10px;
+        color: var(--text-muted);
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        transition: all 160ms var(--ease-out);
+        text-decoration: none;
+      }
+
+      .icon-btn:hover {
+        background: rgba(255, 255, 255, 0.09);
+        color: var(--text-primary);
+        border-color: var(--border-hover);
+      }
+
+      .icon-btn.logout-btn:hover {
+        border-color: var(--destructive);
+        color: var(--destructive);
+      }
+
+      .icon-btn:active {
+        transform: scale(0.97);
+      }
+
+      /* Account Bar */
+      .account-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 18px;
+        background: rgba(255, 255, 255, 0.02);
+        border-bottom: 1px solid var(--border-subtle);
+        font-size: 11px;
+      }
+
+      .account-email {
+        color: var(--text-muted);
+        max-width: 190px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .account-status {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-weight: 600;
+        color: var(--primary);
+      }
+
+      /* Hero Card */
+      .hero-card {
+        margin: 12px 16px 8px;
+        padding: 16px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        position: relative;
+        overflow: hidden;
+      }
+
+      .hero-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+
+      .hero-label {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--text-muted);
+      }
+
+      .epoch-tag {
+        font-size: 11px;
+        font-weight: 500;
+        padding: 2px 7px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid var(--border-subtle);
+        color: var(--text-muted);
+      }
+
+      .points-display {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+
+      .points-number {
+        font-size: 32px;
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: -0.02em;
+        font-feature-settings: "tnum";
+        color: var(--text-primary);
+      }
+
+      .points-rate {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--primary);
+      }
+
+      .connection-pill {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 12px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 500;
+        background: rgba(38, 199, 100, 0.08);
+        border: 1px solid rgba(38, 199, 100, 0.2);
+        color: var(--primary);
+        transition: all 160ms var(--ease-out);
+      }
+
+      .connection-pill.disconnected {
+        background: rgba(229, 72, 77, 0.08);
+        border-color: rgba(229, 72, 77, 0.2);
+        color: var(--destructive);
+      }
+
+      .status-radar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .radar-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--primary);
+        position: relative;
+      }
+
+      .radar-dot.disconnected {
+        background: var(--destructive);
+      }
+
+      .radar-dot.pulse::after {
+        content: "";
+        position: absolute;
+        inset: -4px;
+        border-radius: 50%;
+        border: 2px solid var(--primary);
+        animation: radarPing 2s infinite cubic-bezier(0, 0, 0.2, 1);
+      }
+
+      @keyframes radarPing {
+        0% { transform: scale(0.6); opacity: 1; }
+        100% { transform: scale(2.2); opacity: 0; }
+      }
+
+      .metrics-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin: 0 18px 12px;
+      }
+
+      .metric-box {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 12px;
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .metric-title {
+        font-size: 10px;
+        color: var(--text-muted);
+        font-weight: 500;
+      }
+
+      .metric-value {
+        font-size: 14px;
+        font-weight: 700;
+        font-feature-settings: "tnum";
+        color: var(--text-primary);
+      }
+
+      .metric-sub {
+        font-size: 10px;
+        color: var(--text-dim);
+      }
+
+      .quality-section {
+        margin: 0 18px 14px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 12px;
+        padding: 10px 12px;
+      }
+
+      .quality-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+        margin-bottom: 6px;
+      }
+
+      .quality-title {
+        color: var(--text-muted);
+        font-weight: 500;
+      }
+
+      .quality-badge {
+        font-weight: 700;
+        color: var(--primary);
+      }
+
+      .progress-track {
+        height: 5px;
+        background: rgba(255, 255, 255, 0.06);
+        border-radius: 3px;
+        overflow: hidden;
+      }
+
+      .progress-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #00a8ff 0%, #00f59b 100%);
+        border-radius: 3px;
+        transition: width 400ms var(--ease-out);
+      }
+
+      .actions-container {
+        padding: 0 18px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .btn-main {
+        width: 100%;
+        padding: 11px;
+        border-radius: 12px;
+        border: none;
+        font-size: 13px;
+        font-weight: 800;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        transition: all 160ms var(--ease-out);
+      }
+
+      .btn-main.connect {
+        background: #00f59b;
+        color: #041007;
+        box-shadow: 0 0 18px rgba(0, 245, 155, 0.35);
+      }
+
+      .btn-main.connect:hover {
+        background: #2fe072;
+        box-shadow: 0 0 24px rgba(0, 245, 155, 0.5);
+      }
+
+      .btn-main.disconnect {
+        background: rgba(248, 81, 73, 0.15);
+        border: 1px solid rgba(248, 81, 73, 0.3);
+        color: #ffa198;
+      }
+
+      .btn-referral {
+        width: 100%;
+        padding: 9px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid var(--border-subtle);
+        color: var(--text-primary);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+      }
+
+      .footer {
+        margin-top: auto;
+        padding: 12px 18px;
+        border-top: 1px solid var(--border-subtle);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+        color: var(--text-dim);
+      }
+
+      .footer a {
+        color: var(--text-muted);
+        text-decoration: none;
+      }
+
+      /* =======================================
+         Auth View with Google & 1-Click Sync
+         ======================================= */
+      .auth-wrapper {
+        padding: 14px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .sync-hero-card {
+        padding: 16px;
+        background: linear-gradient(180deg, rgba(0, 245, 155, 0.06) 0%, rgba(0, 168, 255, 0.03) 100%);
+        border: 1px solid rgba(0, 245, 155, 0.2);
+        border-radius: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .sync-hero-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 10px;
+        font-weight: 800;
+        color: var(--primary);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+
+      .sync-hero-title {
+        font-size: 15px;
+        font-weight: 800;
+        color: var(--text-primary);
+        line-height: 1.2;
+      }
+
+      .sync-hero-desc {
+        font-size: 11px;
+        color: var(--text-muted);
+        line-height: 1.45;
+      }
+
+      .sync-btn {
+        width: 100%;
+        padding: 11px;
+        border-radius: 10px;
+        background: #00f59b;
+        color: #041007;
+        font-size: 12px;
+        font-weight: 800;
+        border: none;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        box-shadow: 0 0 16px rgba(0, 245, 155, 0.3);
+        transition: all 160ms var(--ease-out);
+      }
+
+      .sync-btn:hover {
+        background: #2fe072;
+        transform: translateY(-1px);
+      }
+
+      .sync-secondary-btn {
+        width: 100%;
+        padding: 9px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid var(--border-subtle);
+        color: var(--text-muted);
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+      }
+
+      .sync-secondary-btn:hover {
+        color: var(--text-primary);
+        border-color: rgba(255, 255, 255, 0.2);
+      }
+
+      .auth-divider {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 10px;
+        color: var(--text-dim);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+
+      .auth-divider::before,
+      .auth-divider::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--border-subtle);
+      }
+
+      /* Collapsible Sections */
+      .accordion-card {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        overflow: hidden;
+      }
+
+      .accordion-header {
+        padding: 10px 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        cursor: pointer;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--text-muted);
+        transition: color 140ms;
+      }
+
+      .accordion-header:hover {
+        color: var(--text-primary);
+      }
+
+      .accordion-body {
+        padding: 0 14px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .form-input {
+        width: 100%;
+        padding: 9px 11px;
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.4);
+        border: 1px solid var(--border-subtle);
+        color: var(--text-primary);
+        font-size: 12px;
+        outline: none;
+      }
+
+      .form-input:focus {
+        border-color: var(--primary);
+      }
+
+      .btn-small {
+        width: 100%;
+        padding: 9px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        color: var(--text-primary);
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+      }
+
+      .btn-small:hover {
+        background: rgba(255, 255, 255, 0.14);
+        border-color: var(--primary);
+        color: var(--primary);
+      }
+
+      .auth-feedback {
+        padding: 8px 12px;
+        border-radius: 8px;
+        font-size: 11px;
+        line-height: 1.4;
+        display: none;
+      }
+
+      .auth-feedback.error {
+        background: rgba(248, 81, 73, 0.12);
+        border: 1px solid rgba(248, 81, 73, 0.3);
+        color: #ffa198;
+      }
+
+      .auth-feedback.success {
+        background: rgba(0, 245, 155, 0.12);
+        border: 1px solid rgba(0, 245, 155, 0.3);
+        color: #00f59b;
+      }
+
+      .auth-feedback.info {
+        background: rgba(0, 168, 255, 0.12);
+        border: 1px solid rgba(0, 168, 255, 0.3);
+        color: #70c7ff;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- =======================================================
+         1. AUTH VIEW (Rendered when unauthenticated)
+         ======================================================= -->
+    <div id="auth-view" class="app-shell" style="display: none;">
+      <header class="header">
+        <div class="brand">
+          <div class="brand-icon"><img src="logo.svg" alt="Aetheron Protocol" /></div>
+          <div>
+            <h1 class="brand-title">Aetheron</h1>
+            <span class="brand-subtitle">Protocol</span>
+          </div>
+        </div>
+        <div class="header-actions">
+          <a href="https://aetheronnode.com/dashboard" target="_blank" class="icon-btn" id="nav-login-portal">
+            <span>Portal</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+              <polyline points="15 3 21 3 21 9"></polyline>
+              <line x1="10" y1="14" x2="21" y2="3"></line>
+            </svg>
+          </a>
+        </div>
+      </header>
+
+      <div class="auth-wrapper">
+        <!-- Live status feedback banner -->
+        <div id="auth-feedback" class="auth-feedback"></div>
+
+        <!-- 1-Click Web / Google Sync Card (Primary) -->
+        <div class="sync-hero-card">
+          <div class="sync-hero-badge">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+            </svg>
+            Google & Web Session Link
+          </div>
+          <div>
+            <h2 class="sync-hero-title">1-Click Dashboard Sync</h2>
+            <p class="sync-hero-desc">Signed in with Google or Web Dashboard? Click below to instantly pair this extension with your active web session.</p>
+          </div>
+          <button type="button" class="sync-btn" id="auth-web-sync-btn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 2l-2 2m-1-1l-3 3m5 8h-6m6 0a9 9 0 1 1-9-9c2.5 0 4.8 1 6.5 2.7L21 8"></path>
+            </svg>
+            <span id="sync-btn-text">Sync with Active Web Session</span>
+          </button>
+          <button type="button" class="sync-secondary-btn" id="auth-open-dash-btn">
+            <span>Open Dashboard in New Tab &rarr;</span>
+          </button>
+          <button type="button" class="sync-btn" id="auth-google-btn" style="background:#ffffff;color:#041007;box-shadow:none;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg>
+            Continue with Google
+          </button>
+        </div>
+
+        <div class="auth-divider">or manual connection</div>
+
+        <!-- Accordion 1: Quick Dashboard Key -->
+        <div class="accordion-card">
+          <div class="accordion-header" id="header-key-accordion">
+            <span>🔑 Connect with Dashboard Link Key</span>
+            <span id="arrow-key">▾</span>
+          </div>
+          <div class="accordion-body" id="body-key-accordion">
+            <p style="font-size: 10px; color: var(--text-dim); line-height: 1.4;">
+              Copy your Quick Key from <strong style="color: var(--primary);">Dashboard &rarr; Profile</strong> and paste it here:
+            </p>
+            <input type="text" id="auth-key-input" class="form-input" placeholder="Paste AETHKEY:... from Profile" />
+            <button type="button" class="btn-small" id="auth-key-btn">Pair with Key</button>
+          </div>
+        </div>
+
+        <!-- Accordion 2: Email & Password -->
+        <div class="accordion-card">
+          <div class="accordion-header" id="header-pwd-accordion">
+            <span>✉️ Sign In with Password</span>
+            <span id="arrow-pwd">▸</span>
+          </div>
+          <div class="accordion-body" id="body-pwd-accordion" style="display: none;">
+            <form id="auth-form" style="display: flex; flex-direction: column; gap: 8px;">
+              <input type="email" id="auth-email" class="form-input" placeholder="operator@domain.com" autocomplete="username" />
+              <input type="password" id="auth-password" class="form-input" placeholder="Password" autocomplete="current-password" />
+              <button type="submit" class="btn-small" id="auth-submit-btn">
+                <span id="auth-submit-text">Authorize with Password</span>
+              </button>
+            </form>
+          </div>
+        </div>
       </div>
-      
-      <div id="pointsValue" style="font-size: 48px; font-weight: 800; color: var(--primary); line-height: 1; text-shadow: 0 0 20px rgba(250, 204, 21, 0.3);">12,450</div>
-      <div style="font-size: 11px; font-weight: 700; color: #71717a; margin-top: 8px; letter-spacing: 0.1em;">NETWORK EPOCH POINTS</div>
+
+      <footer class="footer">
+        <span>Need an account?</span>
+        <a href="https://aetheronnode.com/signup" target="_blank" style="color: var(--primary); font-weight: 600;">Create Aetheron Node &rarr;</a>
+      </footer>
     </div>
 
-    <!-- Stats Grid -->
-    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
-      <div class="glass-panel" style="padding: 12px; text-align: center;">
-        <div id="networkQuality" style="font-size: 16px; font-weight: 700; color: white;">92%</div>
-        <div style="font-size: 9px; color: #71717a; font-weight: 600; margin-top: 4px;">QUALITY</div>
+    <!-- =======================================================
+         2. NODE VIEW (Rendered when authenticated)
+         ======================================================= -->
+    <div id="node-view" class="app-shell" style="display: none;">
+      <header class="header">
+        <div class="brand">
+          <div class="brand-icon"><img src="logo.svg" alt="Aetheron Protocol" /></div>
+          <div>
+            <h1 class="brand-title">Aetheron</h1>
+            <span class="brand-subtitle">Protocol</span>
+          </div>
+        </div>
+        <div class="header-actions">
+          <a href="https://aetheronnode.com/dashboard" target="_blank" class="icon-btn" id="dashboard-btn" title="Open Web Dashboard">
+            <span>Portal</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+              <polyline points="15 3 21 3 21 9"></polyline>
+              <line x1="10" y1="14" x2="21" y2="3"></line>
+            </svg>
+          </a>
+          <button type="button" class="icon-btn logout-btn" id="logout-btn" title="Sign Out of Extension">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="account-bar">
+        <span class="account-email" id="user-email">operator@aetheronnode.com</span>
+        <span class="account-status">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 6L9 17l-5-5"/>
+          </svg>
+          Active
+        </span>
       </div>
-      <div class="glass-panel" style="padding: 12px; text-align: center;">
-        <div id="uptime" style="font-size: 16px; font-weight: 700; color: white;">99.9%</div>
-        <div style="font-size: 9px; color: #71717a; font-weight: 600; margin-top: 4px;">UPTIME</div>
+
+      <div id="web-mismatch-notice" style="display:none; margin:8px 18px 0; padding:8px 12px; border:1px solid rgba(0,168,255,0.3); background:rgba(0,168,255,0.1); border-radius:10px; font-size:11px; line-height:1.4; color:#70c7ff;">
+        <span id="web-mismatch-text"></span>
+        <button type="button" id="web-switch-btn" style="margin-top:6px; padding:5px 10px; border-radius:8px; background:#ffffff; color:#041007; font-weight:700; font-size:11px; border:none; cursor:pointer;">Switch to Web Account</button>
       </div>
-      <div class="glass-panel" style="padding: 12px; text-align: center;">
-        <div id="todayEarned" style="font-size: 16px; font-weight: 700; color: var(--primary);">+145</div>
-        <div style="font-size: 9px; color: #71717a; font-weight: 600; margin-top: 4px;">24H EARNED</div>
+
+      <div class="hero-card">
+        <div class="hero-top">
+          <span class="hero-label">Epoch 1 Genesis</span>
+          <span class="epoch-tag">Tier 1 • 20% Active</span>
+        </div>
+        <div class="points-display">
+          <span class="points-number" id="earnings">0.00</span>
+          <span class="points-rate" id="earning-rate">+1.25/m</span>
+        </div>
+        <div class="connection-pill disconnected" id="connection-pill">
+          <div class="status-radar">
+            <span class="radar-dot disconnected" id="radar-dot"></span>
+            <span id="status-label">Node Disconnected</span>
+          </div>
+          <span id="ip-display" style="font-size: 11px; opacity: 0.85;">Detecting...</span>
+        </div>
       </div>
+
+      <div class="metrics-grid">
+        <div class="metric-box">
+          <span class="metric-title">Data Measured</span>
+          <span class="metric-value" id="data-processed">0.0 MB</span>
+          <span class="metric-sub">No traffic routed</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-title">Node Uptime</span>
+          <span class="metric-value" id="uptime">0:00:00</span>
+          <span class="metric-sub">Session time</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-title">Device Multiplier</span>
+          <span class="metric-value">1.0x</span>
+          <span class="metric-sub">Browser Node</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-title">Referral Bonus</span>
+          <span class="metric-value">3-Tier 20%</span>
+          <span class="metric-sub">100h Milestones</span>
+        </div>
+      </div>
+
+      <div class="quality-section">
+        <div class="quality-header">
+          <span class="quality-title">Network Quality: <strong id="ip-type-label">Detecting...</strong></span>
+          <span class="quality-badge" id="quality-percentage">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="quality-progress" style="width: 0%;"></div>
+        </div>
+      </div>
+
+      <div class="actions-container">
+        <button class="btn-main connect" id="power-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+            <line x1="12" y1="2" x2="12" y2="12"></line>
+          </svg>
+          <span id="power-btn-text">Connect Aetheron Node</span>
+        </button>
+
+        <button class="btn-referral" id="referral-button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          <span id="ref-btn-text">Copy 3-Tier Referral Link</span>
+        </button>
+      </div>
+
+      <div class="disclosure" style="margin: 12px 0; padding: 10px 12px; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; font-size: 11px; line-height: 1.5; color: #9aa7a0;">
+        <strong style="color:#e7efe9;">What this node does:</strong> measures your network uptime and the latency/stability of a small allowlist of public endpoints (e.g. aetheronnode.com/api/health) for decentralized web-reliability benchmarking.
+        <br />
+        <strong style="color:#e7efe9;">What it never touches:</strong> it never reads your browsing history, cookies, page contents, or personal traffic. No proxy or VPN routing of your connection is performed.
+        <br />
+        <strong style="color:#e7efe9;">Points disclaimer:</strong> Aether Points are Epoch 1 testnet/loyalty points with no guaranteed cash or token value.
+      </div>
+
+      <footer class="footer">
+        <span id="env-badge">Aetheron Protocol v2.2.1</span>
+        <a href="#" id="rewards-link">Referrals &rarr;</a>
+      </footer>
     </div>
 
-    <!-- Controls -->
-    <div class="glass-panel" style="padding: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px;">
-      <div style="font-weight: 600; font-size: 14px;">Network Connection</div>
-      <label class="switch">
-        <input type="checkbox" id="connectionToggle" checked>
-        <span class="slider round"></span>
-      </label>
-    </div>
-
-    <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px;">
-      <button class="btn" id="dashboardBtn">Launch Work Dashboard</button>
-      <button class="btn" id="logoutBtn" style="background: rgba(255,255,255,0.05); color: white; border: 1px solid rgba(255,255,255,0.1);">Disconnect Account</button>
-    </div>
-  </div>
-
-  <style>
-    .switch { position: relative; display: inline-block; width: 44px; height: 24px; }
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #27272a; transition: .4s; border: 1px solid rgba(255,255,255,0.1); }
-    .slider:before { position: absolute; content: ""; height: 16px; width: 16px; left: 3px; bottom: 3px; background-color: #a1a1aa; transition: .4s; }
-    input:checked + .slider { background-color: rgba(250, 204, 21, 0.2); border-color: var(--primary); }
-    input:checked + .slider:before { transform: translateX(20px); background-color: var(--primary); box-shadow: 0 0 10px var(--primary); }
-    .slider.round { border-radius: 34px; }
-    .slider.round:before { border-radius: 50%; }
-
-    #statusDot.inactive {
-      background: #71717a !important;
-      box-shadow: none !important;
-      opacity: 0.5;
-    }
-    #statusText.inactive {
-      color: #71717a !important;
-    }
-  </style>
-
-  <script src="popup.js"></script>
-</body>
+    <script src="config.js"></script>
+    <script src="popup.js"></script>
+  </body>
 </html>

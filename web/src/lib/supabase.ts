@@ -1,6 +1,7 @@
 import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import type { AetheronFleetState, DailyEpochStat } from "@/lib/nodeStore";
+import { getEpochInfo } from "@/lib/epoch";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -127,12 +128,13 @@ export async function seedUserBaselineToSupabase(params: {
     }
 
     // daily_epoch_stats: best-effort (needs an INSERT policy or SECURITY DEFINER fn).
+    const currentEpoch = getEpochInfo().epochNumber;
     for (const day of state.dailyEpochStats) {
       if (!day.isLive && (day.totalPoints || 0) <= 0) continue;
       await client.from("daily_epoch_stats").upsert(
         {
           user_id: userId,
-          epoch: 1,
+          epoch: currentEpoch,
           day_number: day.dayNumber,
           date_label: day.date,
           uptime_hours: day.uptimeHours,
@@ -156,17 +158,27 @@ export async function seedUserBaselineToSupabase(params: {
 export async function fetchProfileStreak(
   token: string,
   userId: string
-): Promise<{ streakDays: number; welcomeBoostPaid: boolean } | null> {
+): Promise<{
+  streakDays: number;
+  currentStreak: number;
+  lastStreakDate: string | null;
+  lastDailyClaimDate: string | null;
+  welcomeBoostPaid: boolean;
+} | null> {
   try {
     const client = userScopedClient(token);
     const { data, error } = await client
       .from("profiles")
-      .select("streak_days, welcome_boost_paid")
+      .select("streak_days, current_streak, last_streak_date, last_daily_claim_date, welcome_boost_paid")
       .eq("id", userId)
       .maybeSingle();
     if (error || !data) return null;
+    const streak = Number(data.current_streak ?? data.streak_days) || 0;
     return {
-      streakDays: Number(data.streak_days) || 0,
+      streakDays: streak,
+      currentStreak: streak,
+      lastStreakDate: data.last_streak_date || null,
+      lastDailyClaimDate: data.last_daily_claim_date || null,
       welcomeBoostPaid: Boolean(data.welcome_boost_paid),
     };
   } catch {
@@ -174,12 +186,47 @@ export async function fetchProfileStreak(
   }
 }
 
+// 1-Click Daily Bonus Claim RPC caller
+export async function claimDailyBonusRpc(
+  token: string,
+  userId: string
+): Promise<{
+  success: boolean;
+  claimed_points?: number;
+  new_total_points?: number;
+  current_streak?: number;
+  claim_date?: string;
+  rank_name?: string;
+  already_claimed?: boolean;
+  eligible?: boolean;
+  uptime_minutes?: number;
+  required_minutes?: number;
+  error?: string;
+} | null> {
+  try {
+    const client = userScopedClient(token);
+    const { data, error } = await client.rpc("claim_daily_bonus", {
+      p_user_id: userId,
+    });
+    if (error) {
+      console.warn("claim_daily_bonus RPC note:", error.message);
+      return null;
+    }
+    return data;
+  } catch (err: any) {
+    console.warn("claim_daily_bonus RPC exception:", err?.message || err);
+    return null;
+  }
+}
+
 // Loads persisted daily epoch stats so the chart survives a server restart.
 export async function fetchUserDailyStats(
   token: string,
-  userId: string
+  userId: string,
+  epoch?: number
 ): Promise<DailyEpochStat[] | null> {
   try {
+    const targetEpoch = epoch ?? getEpochInfo().epochNumber;
     const client = userScopedClient(token);
     const { data, error } = await client
       .from("daily_epoch_stats")
@@ -187,7 +234,7 @@ export async function fetchUserDailyStats(
         "day_number, date_label, uptime_hours, data_mb, uptime_points, bandwidth_points, referral_points, total_points, is_live"
       )
       .eq("user_id", userId)
-      .eq("epoch", 1)
+      .eq("epoch", targetEpoch)
       .order("day_number", { ascending: true });
     if (error || !data) return null;
     return data.map((r: any) => ({
@@ -260,8 +307,14 @@ export async function signInWithGoogle() {
 }
 
 export async function signOut() {
-  const { error } = await supabase.auth.signOut();
-  if (error) throw error;
+  try {
+    // Scope 'local' clears only the current browser tab session without
+    // revoking the refresh token for independent extension background nodes.
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if (error) throw error;
+  } catch {
+    await supabase.auth.signOut();
+  }
 }
 
 export async function getCurrentUser() {
@@ -509,6 +562,9 @@ export interface HeartbeatResult {
   profile_total_points: number;
   rank_name: string;
   today_points?: number;
+  current_streak?: number;
+  streak_days?: number;
+  streak_multiplier?: number;
 }
 
 // Records one node heartbeat atomically (telemetry + daily stats + profile + referral).

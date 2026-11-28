@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { Download, CheckCircle2, Activity, Wifi, Gift, ShieldAlert, Cpu } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/clientFetch";
+import { getEpochInfo } from "@/lib/epoch";
 
 interface HistoryRecord {
   id: string;
@@ -21,6 +22,9 @@ export default function HistoryPage() {
   const [records, setRecords] = useState<HistoryRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [totalPoints, setTotalPoints] = useState(0);
+
+  const epochInfo = getEpochInfo();
+  const currentEpochLabel = epochInfo.epochLabel;
 
   useEffect(() => {
     async function loadLedger() {
@@ -52,7 +56,7 @@ export default function HistoryPage() {
         if (node && node.uptimePoints > 0) {
           ledger.push({
             id: "tx-uptime-01",
-            type: "Epoch 1 Residential Uptime",
+            type: `${currentEpochLabel} Residential Uptime`,
             category: "Uptime",
             amount: `+${node.uptimePoints.toFixed(1)} pts`,
             pointsNum: node.uptimePoints,
@@ -84,7 +88,7 @@ export default function HistoryPage() {
             category: "Referral",
             amount: `+${refInfo.tier1Earnings.toFixed(1)} pts`,
             pointsNum: refInfo.tier1Earnings,
-            date: "Epoch 1 Accrual",
+            date: `${currentEpochLabel} Accrual`,
             status: "Verified",
             details: `Commission earned from ${refInfo.tier1Count} direct invites`,
           });
@@ -98,7 +102,7 @@ export default function HistoryPage() {
             category: "Referral",
             amount: `+${refInfo.tier2Earnings.toFixed(1)} pts`,
             pointsNum: refInfo.tier2Earnings,
-            date: "Epoch 1 Accrual",
+            date: `${currentEpochLabel} Accrual`,
             status: "Verified",
             details: `Commission earned from ${refInfo.tier2Count} Tier 2 invites`,
           });
@@ -112,7 +116,7 @@ export default function HistoryPage() {
             category: "Referral",
             amount: `+${refInfo.tier3Earnings.toFixed(1)} pts`,
             pointsNum: refInfo.tier3Earnings,
-            date: "Epoch 1 Accrual",
+            date: `${currentEpochLabel} Accrual`,
             status: "Verified",
             details: `Commission earned from ${refInfo.tier3Count} Tier 3 invites`,
           });
@@ -126,7 +130,7 @@ export default function HistoryPage() {
             category: "Milestone",
             amount: `+${refInfo.milestonePoints.toLocaleString()} pts`,
             pointsNum: refInfo.milestonePoints,
-            date: "Epoch 1 Milestone",
+            date: `${currentEpochLabel} Milestone`,
             status: "Verified",
             details: `${refInfo.milestonesReached} referee accounts hit 100 qualifying uptime hours`,
           });
@@ -156,7 +160,7 @@ export default function HistoryPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.setAttribute("download", `aetheron-epoch1-ledger-${Date.now()}.csv`);
+    link.setAttribute("download", `aetheron-epoch${epochInfo.epochNumber}-ledger-${Date.now()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -183,7 +187,7 @@ export default function HistoryPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/[0.08]">
         <div>
           <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold tracking-tight text-white">Epoch 1 Ledger</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-white">{currentEpochLabel} Ledger</h1>
             <span className="text-xs px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[#849389] font-mono">
               Live Verified
             </span>
@@ -215,7 +219,7 @@ export default function HistoryPage() {
             </div>
             <h3 className="font-semibold text-sm text-white">No Ledger Entries Yet</h3>
             <p className="text-xs text-[#849389] max-w-sm mx-auto">
-              Start your Aetheron Chrome extension or desktop node to begin generating live verifiable Epoch 1 records.
+              Start your Aetheron Chrome extension or desktop node to begin generating live verifiable {currentEpochLabel} records.
             </p>
           </div>
         ) : (
@@ -267,7 +271,7 @@ export default function HistoryPage() {
         )}
 
         <div className="p-4 px-6 border-t border-white/[0.08] bg-black/20 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#849389]">
-          <span>Epoch 1 Ledger automatically snapshot at epoch conclusion.</span>
+          <span>{currentEpochLabel} Ledger automatically snapshot at epoch conclusion.</span>
           <span className="font-mono text-white">
             Total Verified Accrual: <strong className="text-[#26c764]">{totalPoints.toLocaleString()} pts</strong>
           </span>

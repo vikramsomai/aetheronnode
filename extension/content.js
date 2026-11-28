@@ -117,14 +117,16 @@ window.addEventListener("message", (event) => {
     }
   }
 
-  // Handle explicit logout from web dashboard (AuthSync broadcasts this on SIGNED_OUT)
+  // Web dashboard logouts MUST NEVER reset or log out the extension node.
+  // The extension runs independently as a background node with its own persistent session.
   if (
     event.data &&
     (event.data.type === "AETHERON_LOGOUT" ||
       event.data.type === "AETHERON_AUTH_LOGOUT")
   ) {
     lastSyncedPayloadStr = null;
-    chrome.runtime.sendMessage({ action: "logout", source: "web" });
+    // Intentionally do NOT send a logout message to the extension.
+    console.debug("⚡ Web dashboard session ended; Aetheron extension node remains active.");
   }
 });
 

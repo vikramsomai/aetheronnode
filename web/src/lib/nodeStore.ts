@@ -1,5 +1,6 @@
 // In-memory store for Aetheron Protocol node telemetry, multi-device fleet, Epoch daily stats, and 3-Tier recursive referral tree
 // Persists for the lifetime of the server process, synchronized per-user across extension and web clients
+import { getEpochForMonthOffset, getEpochInfo } from "@/lib/epoch";
 
 export interface DailyEpochStat {
   date: string;
@@ -125,32 +126,23 @@ if (!globalForAetheron.userParents) {
   globalForAetheron.userParents = {};
 }
 
-// Deterministic monthly Epoch generator for Previous Month (Oct), Current Month (Nov), and Next Month (Dec)
+// Deterministic monthly Epoch generator using calendar-month helper
 export function generateMonthEpochData(monthOffset = 0, state?: AetheronFleetState): MonthEpochData {
-  const now = new Date();
-  const targetDate = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
-  const year = targetDate.getFullYear();
-  const monthIdx = targetDate.getMonth();
-  const monthShort = targetDate.toLocaleString("en-US", { month: "short" });
-  const monthFull = targetDate.toLocaleString("en-US", { month: "long" });
-  const totalDays = new Date(year, monthIdx + 1, 0).getDate();
+  const epochInfo = getEpochForMonthOffset(monthOffset);
+  const {
+    epochNumber,
+    epochLabel,
+    daysInEpoch: totalDays,
+    currentDayOfEpoch,
+    status,
+    monthKey,
+    monthName,
+    monthShort,
+  } = epochInfo;
+
   const isCurrentMonth = monthOffset === 0;
-  const currentDay = isCurrentMonth ? now.getDate() : monthOffset < 0 ? totalDays : 0;
-  const monthKey = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
-
-  let epochNumber = 1;
-  let status: "archived" | "active" | "upcoming" = "active";
-  let badge = "Epoch 1 (Live)";
-
-  if (monthOffset < 0) {
-    epochNumber = 0;
-    status = "archived";
-    badge = "Epoch 0 (Archived)";
-  } else if (monthOffset > 0) {
-    epochNumber = 2;
-    status = "upcoming";
-    badge = "Epoch 2 (Upcoming)";
-  }
+  const currentDay = isCurrentMonth ? currentDayOfEpoch : monthOffset < 0 ? totalDays : 0;
+  const badge = `${epochLabel} (${status === "active" ? "Live" : status === "archived" ? "Archived" : "Upcoming"})`;
 
   const dailyStats: DailyEpochStat[] = [];
 
@@ -202,7 +194,7 @@ export function generateMonthEpochData(monthOffset = 0, state?: AetheronFleetSta
   return {
     offset: monthOffset,
     monthKey,
-    monthName: `${monthFull} ${year}`,
+    monthName,
     epochNumber,
     status,
     badge,
@@ -230,7 +222,7 @@ export function createCleanUserState(userId?: string, userEmail?: string): Aethe
   const cleanDailyStats: DailyEpochStat[] = generateMonthEpochData(0).dailyStats;
 
   return {
-    epoch: 1,
+    epoch: getEpochInfo().epochNumber,
     devices: [
       {
         deviceId: "dev-aeth-browser-01",
@@ -740,11 +732,14 @@ export function updateGrassNode(
     serverUptime = prevUptime + elapsedSec;
   }
 
+  const incomingData = typeof updates.dataProcessedMB === "number" ? updates.dataProcessedMB : 0;
+  const serverDataMB = Math.round((prevDataMB + incomingData) * 10) / 10;
+
   const updated: GrassNode = {
     ...current,
     ...updates,
     uptimeSeconds: serverUptime,
-    dataProcessedMB: prevDataMB,
+    dataProcessedMB: serverDataMB,
     lastPing: now,
   };
 

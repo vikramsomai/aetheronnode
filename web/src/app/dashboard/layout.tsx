@@ -9,32 +9,22 @@ import { twMerge } from "tailwind-merge";
 import { signOut, supabase, getPermanentWallet, saveWalletPermanently } from "@/lib/supabase";
 import type { User as SupabaseUser, Session } from "@supabase/supabase-js";
 import { WalletConnectModal } from "@/components/WalletConnectModal";
+import { getEpochInfo, formatEpochCountdown } from "@/lib/epoch";
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-// Live countdown to the next Epoch boundary (first day of next month, UTC),
-// with the Epoch 2 "2.0x Pioneer Boost" callout.
+// Live countdown to the next Epoch boundary (first day of next month, UTC)
 function EpochCountdown() {
   const [label, setLabel] = useState<string>("Calculating...");
+  const [epochInfo, setEpochInfo] = useState(() => getEpochInfo());
 
   useEffect(() => {
     const tick = () => {
-      const now = new Date();
-      const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0));
-      let ms = next.getTime() - now.getTime();
-      if (ms < 0) ms = 0;
-      const totalSec = Math.floor(ms / 1000);
-      const d = Math.floor(totalSec / 86400);
-      const h = Math.floor((totalSec % 86400) / 3600);
-      const m = Math.floor((totalSec % 3600) / 60);
-      const s = totalSec % 60;
-      setLabel(
-        `${d}d ${h.toString().padStart(2, "0")}h ${m
-          .toString()
-          .padStart(2, "0")}m ${s.toString().padStart(2, "0")}s`
-      );
+      const info = getEpochInfo();
+      setEpochInfo(info);
+      setLabel(formatEpochCountdown(info.secondsRemainingInEpoch));
     };
     tick();
     const id = setInterval(tick, 1000);
@@ -45,7 +35,7 @@ function EpochCountdown() {
     <div className="border-b border-white/[0.06] bg-gradient-to-r from-[#26c764]/[0.08] to-transparent px-6 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 z-10">
       <span className="text-[11px] text-[#83948a] flex items-center gap-2">
         <Clock size={12} className="text-[#26c764]" />
-        Epoch 2 begins in <span className="font-mono text-[#f2f7f4] tabular-nums">{label}</span>
+        {epochInfo.nextEpochLabel} begins in <span className="font-mono text-[#f2f7f4] tabular-nums">{label}</span>
       </span>
       <span className="text-[11px] font-semibold text-[#26c764]">2.0x Pioneer Boost for early operators</span>
     </div>
@@ -233,7 +223,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               Dashboard
             </h1>
             <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-white/[0.06] text-[#83948a] border border-white/[0.06]">
-              Epoch 1
+              {getEpochInfo().epochLabel}
             </span>
           </div>
           <div className="flex items-center gap-3">

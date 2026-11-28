@@ -16,7 +16,6 @@ export default function LoginPage() {
     // Surface OAuth callback errors (e.g. "state is bad") passed via ?error=.
     const params = new URLSearchParams(window.location.search);
     const oauthError = params.get("error_description") || params.get("error");
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of an external URL value on mount
     if (oauthError) setError(oauthError);
 
     supabase.auth.getSession().then(({ data: { session } }) => {

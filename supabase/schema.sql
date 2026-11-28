@@ -574,7 +574,13 @@ $$ LANGUAGE plpgsql SECURITY DEFINER;
 ALTER TABLE public.profiles
     ADD COLUMN IF NOT EXISTS streak_days INT NOT NULL DEFAULT 0;
 ALTER TABLE public.profiles
+    ADD COLUMN IF NOT EXISTS current_streak INT NOT NULL DEFAULT 0;
+ALTER TABLE public.profiles
     ADD COLUMN IF NOT EXISTS last_active_date DATE;
+ALTER TABLE public.profiles
+    ADD COLUMN IF NOT EXISTS last_streak_date DATE;
+ALTER TABLE public.profiles
+    ADD COLUMN IF NOT EXISTS last_daily_claim_date DATE;
 ALTER TABLE public.profiles
     ADD COLUMN IF NOT EXISTS welcome_boost_paid BOOLEAN NOT NULL DEFAULT FALSE;
 
@@ -620,31 +626,33 @@ DECLARE
     v_net_delta  NUMERIC := 0;
     v_total_pts  NUMERIC := 0;
     v_rank       TEXT := 'Iron';
-    v_today      DATE := now()::date;
+    v_today      DATE := (now() AT TIME ZONE 'UTC')::date;
+    v_last_streak DATE;
     v_last_active DATE;
     v_streak     INT := 0;
     v_streak_mult NUMERIC := 1.0;
     v_welcome    NUMERIC := 0;
     v_par        UUID;
+    v_epoch      INT := 1;
+    v_today_uptime_sec BIGINT := 0;
 BEGIN
     IF p_user_id IS NULL THEN
         RAISE EXCEPTION 'user_id is required';
     END IF;
 
+    -- Dynamic calendar-month epoch anchored to Nov 2026 (Epoch 1)
+    v_epoch := (EXTRACT(YEAR FROM now())::INT - 2026) * 12 + EXTRACT(MONTH FROM now())::INT - 10;
+    IF v_epoch < 1 THEN v_epoch := 1; END IF;
+
     v_node_id := COALESCE(NULLIF(p_node_id, ''), 'node-' || substr(p_user_id::text, 1, 8));
     v_quality := LEAST(GREATEST(COALESCE(p_quality, 0), 0), 100);
 
-    -- Connection-streak update (per UTC day).
-    SELECT streak_days, last_active_date INTO v_streak, v_last_active
+    -- Fetch current streak state
+    SELECT current_streak, last_streak_date, last_active_date
+      INTO v_streak, v_last_streak, v_last_active
       FROM public.profiles WHERE id = p_user_id;
-    IF v_last_active IS NULL OR v_last_active = v_today THEN
-        IF COALESCE(v_streak, 0) = 0 THEN v_streak := 1; END IF;
-    ELSIF v_last_active = v_today - 1 THEN
-        v_streak := COALESCE(v_streak, 0) + 1;
-    ELSE
-        v_streak := 1;
-    END IF;
-    v_streak_mult := CASE WHEN v_streak >= 7 THEN 1.20 WHEN v_streak >= 3 THEN 1.10 ELSE 1.00 END;
+
+    v_streak := COALESCE(v_streak, 0);
 
     SELECT * INTO v_row FROM public.node_telemetry
       WHERE node_id = v_node_id AND user_id = p_user_id
@@ -662,13 +670,35 @@ BEGIN
         v_data   := GREATEST(COALESCE(p_added_mb, 0), 0);
     END IF;
 
+    -- Sum today's verified uptime across this user's nodes to check 30m (1800s) threshold
+    SELECT COALESCE(SUM(uptime_seconds), 0) INTO v_today_uptime_sec
+      FROM public.node_telemetry WHERE user_id = p_user_id;
+    v_today_uptime_sec := v_today_uptime_sec + v_elapsed;
+
+    -- Increment streak if at least 30 minutes (1800s) logged today on consecutive UTC days
+    IF v_today_uptime_sec >= 1800 THEN
+        IF v_last_streak IS NULL THEN
+            v_streak := 1;
+            v_last_streak := v_today;
+        ELSIF v_last_streak = v_today - 1 THEN
+            v_streak := v_streak + 1;
+            v_last_streak := v_today;
+        ELSIF v_last_streak < v_today - 1 THEN
+            v_streak := 1;
+            v_last_streak := v_today;
+        END IF;
+    END IF;
+
+    -- Streak boost multiplier: +5% per day, capped at 1.25x (7-day streak gives max boost)
+    v_streak_mult := ROUND(LEAST(1.25, 1.00 + (GREATEST(0, v_streak - 1) * 0.0416))::numeric, 2);
+
     -- Award points whenever the node is connected and elapsed>0, scaled by a
     -- quality factor with a 0.25 FLOOR (NO hard 75 cutoff). v_up_delta is THIS
     -- tick's earned uptime points; cumulative node points add it to the previous
     -- total so uptime_points/total_points never get stuck at 0 below quality 75.
     v_quality_factor := GREATEST(0.25, LEAST(1.0, COALESCE(p_quality, 50) / 100.0));
     IF p_is_connected AND v_elapsed > 0 THEN
-        v_up_delta := ROUND(((v_elapsed / 60.0) * 1.25 * v_quality_factor)::numeric, 4);
+        v_up_delta := ROUND(((v_elapsed / 60.0) * 1.25 * v_quality_factor * v_streak_mult)::numeric, 4);
     ELSE
         v_up_delta := 0;
     END IF;
@@ -691,7 +721,7 @@ BEGIN
         COALESCE(NULLIF(p_ip_address, ''), '127.0.0.1'), p_ip_type,
         v_quality, p_is_connected, v_elapsed, GREATEST(COALESCE(p_added_mb, 0), 0),
         v_up_delta, v_net_delta, v_delta,
-        CASE WHEN p_is_connected THEN round(1.25 * v_quality_factor, 2) ELSE 0 END,
+        CASE WHEN p_is_connected THEN round(1.25 * v_quality_factor * v_streak_mult, 2) ELSE 0 END,
         now(), now()
     )
     ON CONFLICT (node_id) DO UPDATE SET
@@ -711,9 +741,7 @@ BEGIN
         last_ping         = now(),
         updated_at        = now();
 
-    -- Upsert today's live daily_epoch_stats row (INCREMENTAL). We add only THIS
-    -- heartbeat's earned delta so the daily bar reflects TODAY's points and a new
-    -- bar starts automatically at UTC midnight (day_number = EXTRACT(DAY FROM now())).
+    -- Upsert today's live daily_epoch_stats row (INCREMENTAL) with dynamic v_epoch
     v_up_delta  := GREATEST(0, v_up_pts  - COALESCE(v_row.uptime_points, 0));
     v_net_delta := GREATEST(0, v_net_pts - COALESCE(v_row.network_points, 0));
     v_delta     := GREATEST(0, v_total - v_prev_total);
@@ -722,7 +750,7 @@ BEGIN
         user_id, epoch, day_number, date_label, uptime_hours, data_mb,
         uptime_points, bandwidth_points, referral_points, total_points, is_live, updated_at
     ) VALUES (
-        p_user_id, 1, EXTRACT(DAY FROM now())::INT, to_char(now(), 'Mon DD'),
+        p_user_id, v_epoch, EXTRACT(DAY FROM now())::INT, to_char(now(), 'Mon DD'),
         round(v_elapsed / 3600.0, 1), round(COALESCE(p_added_mb, 0), 1),
         v_up_delta, v_net_delta, 0, v_delta, TRUE, now()
     )
@@ -783,6 +811,8 @@ BEGIN
                WHEN COALESCE(total_points, 0) + v_delta + v_welcome >= 25000   THEN 'Silver'
                WHEN COALESCE(total_points, 0) + v_delta + v_welcome >= 5000    THEN 'Bronze'
                ELSE 'Iron' END,
+           current_streak = v_streak,
+           last_streak_date = v_last_streak,
            streak_days = v_streak,
            last_active_date = v_today,
            updated_at = now()
@@ -810,17 +840,124 @@ BEGIN
         'is_connected', p_is_connected,
         'profile_total_points', v_total_pts,
         'rank_name', v_rank,
+        'epoch', v_epoch,
+        'current_streak', v_streak,
         'streak_days', v_streak,
         'streak_multiplier', v_streak_mult,
         'welcome_boost_awarded', v_welcome,
         'today_points', COALESCE((
             SELECT total_points FROM public.daily_epoch_stats
-             WHERE user_id = p_user_id AND epoch = 1
+             WHERE user_id = p_user_id AND epoch = v_epoch
                AND day_number = EXTRACT(DAY FROM now())::INT
         ), 0)
     );
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- 1-Click Daily Bonus Claim RPC Function (+50 points after 30 min uptime)
+CREATE OR REPLACE FUNCTION public.claim_daily_bonus(p_user_id UUID)
+RETURNS JSONB AS $$
+DECLARE
+    v_today DATE := (now() AT TIME ZONE 'UTC')::DATE;
+    v_last_claim DATE;
+    v_epoch INT;
+    v_day INT;
+    v_today_uptime NUMERIC := 0;
+    v_streak INT := 0;
+    v_new_total NUMERIC := 0;
+    v_rank TEXT;
+BEGIN
+    IF p_user_id IS NULL THEN
+        RAISE EXCEPTION 'user_id is required';
+    END IF;
+
+    -- Dynamic calendar-month epoch anchored to Nov 2026 (Epoch 1)
+    v_epoch := (EXTRACT(YEAR FROM now())::INT - 2026) * 12 + EXTRACT(MONTH FROM now())::INT - 10;
+    IF v_epoch < 1 THEN v_epoch := 1; END IF;
+    v_day := EXTRACT(DAY FROM now())::INT;
+
+    -- Lock profile for update
+    SELECT current_streak, last_daily_claim_date, total_points
+      INTO v_streak, v_last_claim, v_new_total
+      FROM public.profiles
+     WHERE id = p_user_id
+       FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('success', false, 'error', 'Profile not found.');
+    END IF;
+
+    -- Check if already claimed today (UTC)
+    IF v_last_claim = v_today THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'already_claimed', true,
+            'error', 'Daily bonus already claimed for today. Next claim available at 00:00 UTC.',
+            'last_claim_date', v_last_claim
+        );
+    END IF;
+
+    -- Check today's uptime from daily_epoch_stats (minimum 30 min = 0.5 hours)
+    SELECT COALESCE(uptime_hours, 0)
+      INTO v_today_uptime
+      FROM public.daily_epoch_stats
+     WHERE user_id = p_user_id AND epoch = v_epoch AND day_number = v_day;
+
+    -- Fallback to node_telemetry if daily_epoch_stats has not flushed yet
+    IF v_today_uptime < 0.5 THEN
+        SELECT COALESCE(SUM(uptime_seconds) / 3600.0, 0)
+          INTO v_today_uptime
+          FROM public.node_telemetry
+         WHERE user_id = p_user_id;
+    END IF;
+
+    IF v_today_uptime < 0.5 THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'eligible', false,
+            'uptime_minutes', round(v_today_uptime * 60, 1),
+            'required_minutes', 30,
+            'error', format('Daily bonus requires at least 30 minutes of active node uptime today. Current: %s mins.', round(v_today_uptime * 60, 1))
+        );
+    END IF;
+
+    -- Award +50 points to profile
+    v_new_total := COALESCE(v_new_total, 0) + 50;
+    v_rank := CASE
+        WHEN v_new_total >= 5000000 THEN 'Titan'
+        WHEN v_new_total >= 1000000 THEN 'Conqueror'
+        WHEN v_new_total >= 500000  THEN 'Diamond'
+        WHEN v_new_total >= 250000  THEN 'Platinum'
+        WHEN v_new_total >= 100000  THEN 'Gold'
+        WHEN v_new_total >= 25000   THEN 'Silver'
+        WHEN v_new_total >= 5000    THEN 'Bronze'
+        ELSE 'Iron' END;
+
+    UPDATE public.profiles
+       SET total_points = v_new_total,
+           rank_name = v_rank,
+           last_daily_claim_date = v_today,
+           updated_at = now()
+     WHERE id = p_user_id;
+
+    -- Also record the +50 points into today's daily_epoch_stats
+    UPDATE public.daily_epoch_stats
+       SET total_points = total_points + 50,
+           updated_at = now()
+     WHERE user_id = p_user_id AND epoch = v_epoch AND day_number = v_day;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'claimed_points', 50,
+        'new_total_points', v_new_total,
+        'current_streak', v_streak,
+        'claim_date', v_today,
+        'rank_name', v_rank
+    );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+GRANT EXECUTE ON FUNCTION public.claim_daily_bonus(UUID) TO authenticated, anon;
 
 -- ------------------------------------------------------------------------------
 -- 12. AGGREGATE NETWORK STATS (SECURITY DEFINER; callable by anon for the public
@@ -854,3 +991,35 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
 GRANT EXECUTE ON FUNCTION public.get_network_stats() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.claim_daily_bonus(UUID) TO anon, authenticated;
+
+-- High-Volume Scale Indexes
+CREATE INDEX IF NOT EXISTS idx_node_telemetry_user_last_ping 
+    ON public.node_telemetry(user_id, last_ping);
+CREATE INDEX IF NOT EXISTS idx_daily_epoch_stats_user_created 
+    ON public.daily_epoch_stats(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_profiles_streak 
+    ON public.profiles(current_streak, last_active_date);
+
+-- Storage Protection Pruner
+CREATE OR REPLACE FUNCTION public.prune_historical_epoch_stats(p_days_to_keep INT DEFAULT 60)
+RETURNS JSONB AS $$
+DECLARE
+    v_deleted BIGINT := 0;
+    v_cutoff TIMESTAMPTZ := now() - (p_days_to_keep || ' days')::INTERVAL;
+BEGIN
+    DELETE FROM public.daily_epoch_stats
+     WHERE created_at < v_cutoff
+       AND is_live = FALSE;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'cutoff_time', v_cutoff,
+        'rows_pruned', v_deleted
+    );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+GRANT EXECUTE ON FUNCTION public.prune_historical_epoch_stats(INT) TO authenticated, service_role;
+

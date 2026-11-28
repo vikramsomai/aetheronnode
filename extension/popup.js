@@ -519,12 +519,19 @@ class AetheronPopup {
     });
   }
 
-  async syncStatusWithServer() {
+  async syncStatusWithServer(force = false) {
     if (!this.state.isAuthenticated || !this.state.userId) return;
+    const now = Date.now();
+    // 15-second throttle to avoid slamming the status endpoint on repeated popup clicks
+    if (!force && this._lastStatusFetchAt && now - this._lastStatusFetchAt < 15000) {
+      return;
+    }
+    this._lastStatusFetchAt = now;
     try {
       const endpoint = `${this.getPortalOrigin()}/api/node/status?monthOffset=0`;
       const headers = {};
       if (this.state.token) headers["Authorization"] = `Bearer ${this.state.token}`;
+      if (this.state.userId) headers["x-node-user-id"] = this.state.userId;
       const res = await fetch(endpoint, { headers });
       if (res.ok) {
         const data = await res.json();
@@ -540,7 +547,7 @@ class AetheronPopup {
             epochEarnings: serverTotal,
             todayPoints: Math.max(this.state.todayPoints || 0, data.todayPoints ?? 0),
             uptimeSeconds: Math.max(this.state.uptimeSeconds || 0, data.node.uptimeSeconds ?? 0),
-            dataProcessedMB: data.node.dataProcessedMB ?? this.state.dataProcessedMB,
+            dataProcessedMB: Math.max(this.state.dataProcessedMB || 0, data.node.dataProcessedMB ?? 0),
             networkQuality: data.node.networkQuality ?? this.state.networkQuality,
             ipAddress: data.node.ipAddress ?? this.state.ipAddress,
             ipType: data.node.ipType ?? this.state.ipType,

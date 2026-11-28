@@ -69,7 +69,9 @@ export default function RewardsPage() {
   const [registering, setRegistering] = useState(false);
 
   const userRef = useRef<SupabaseUser | null>(null);
-  userRef.current = user;
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   const fetchReferrals = useCallback(async (activeUser?: SupabaseUser | null) => {
     const u = activeUser || userRef.current;
