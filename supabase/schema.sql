@@ -374,6 +374,12 @@ BEGIN
         pct := CASE r.tier WHEN 1 THEN 0.20 WHEN 2 THEN 0.10 ELSE 0.05 END;
         INSERT INTO public.referral_earnings (user_id, child_id, tier, points)
         VALUES (r.parent_id, p_child, r.tier, round(p_points * pct, 4));
+        -- Atomically credit the parent's authoritative total (COALESCE + increment),
+        -- so referral income is reflected immediately without a read-modify-write.
+        UPDATE public.profiles
+           SET total_points = COALESCE(total_points, 0) + round(p_points * pct, 4),
+               updated_at = now()
+         WHERE id = r.parent_id;
     END LOOP;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
@@ -446,7 +452,7 @@ BEGIN
 
     v_total := round(v_up_pts + v_net_pts, 2);
 
-    INSERT INTO public.node_telemetry AS t (
+    INSERT INTO public.node_telemetry (
         node_id, user_id, user_email, device_id, device_name, device_type, ip_address, ip_type,
         network_quality, is_connected, uptime_seconds, data_processed_mb,
         uptime_points, network_points, total_points, mining_rate_per_min, last_ping, updated_at
@@ -641,7 +647,8 @@ BEGIN
     v_streak_mult := CASE WHEN v_streak >= 7 THEN 1.20 WHEN v_streak >= 3 THEN 1.10 ELSE 1.00 END;
 
     SELECT * INTO v_row FROM public.node_telemetry
-      WHERE node_id = v_node_id AND user_id = p_user_id;
+      WHERE node_id = v_node_id AND user_id = p_user_id
+      FOR UPDATE;
 
     IF FOUND THEN
         v_prev_total := COALESCE(v_row.total_points, 0);
@@ -670,15 +677,20 @@ BEGIN
     v_net_pts := COALESCE(v_row.network_points, 0) + v_net_delta;
 
     v_total := round(v_up_pts + v_net_pts, 2);
+    -- Per-tick delta used for atomic, lock-free increments. Writing the DELTA and
+    -- adding it to the existing column (COALESCE(col,0) + earned) means a stale or
+    -- out-of-order heartbeat can never overwrite a newer absolute value.
+    v_delta := GREATEST(0, v_total - v_prev_total);
 
-    INSERT INTO public.node_telemetry AS t (
+    INSERT INTO public.node_telemetry (
         node_id, user_id, user_email, device_id, device_name, device_type, ip_address, ip_type,
         network_quality, is_connected, uptime_seconds, data_processed_mb,
         uptime_points, network_points, total_points, mining_rate_per_min, last_ping, updated_at
     ) VALUES (
         v_node_id, p_user_id, (SELECT email FROM public.profiles WHERE id = p_user_id), p_device_id, p_device_name, p_device_type,
         COALESCE(NULLIF(p_ip_address, ''), '127.0.0.1'), p_ip_type,
-        v_quality, p_is_connected, v_uptime, v_data, v_up_pts, v_net_pts, v_total,
+        v_quality, p_is_connected, v_elapsed, GREATEST(COALESCE(p_added_mb, 0), 0),
+        v_up_delta, v_net_delta, v_delta,
         CASE WHEN p_is_connected THEN round(1.25 * v_quality_factor, 2) ELSE 0 END,
         now(), now()
     )
@@ -690,11 +702,11 @@ BEGIN
         ip_type           = EXCLUDED.ip_type,
         network_quality   = EXCLUDED.network_quality,
         is_connected      = EXCLUDED.is_connected,
-        uptime_seconds    = EXCLUDED.uptime_seconds,
-        data_processed_mb = EXCLUDED.data_processed_mb,
-        uptime_points     = EXCLUDED.uptime_points,
-        network_points    = EXCLUDED.network_points,
-        total_points      = EXCLUDED.total_points,
+        uptime_seconds    = COALESCE(node_telemetry.uptime_seconds, 0) + EXCLUDED.uptime_seconds,
+        data_processed_mb = COALESCE(node_telemetry.data_processed_mb, 0) + EXCLUDED.data_processed_mb,
+        uptime_points     = COALESCE(node_telemetry.uptime_points, 0) + EXCLUDED.uptime_points,
+        network_points    = COALESCE(node_telemetry.network_points, 0) + EXCLUDED.network_points,
+        total_points      = COALESCE(node_telemetry.total_points, 0) + EXCLUDED.total_points,
         mining_rate_per_min = EXCLUDED.mining_rate_per_min,
         last_ping         = now(),
         updated_at        = now();
@@ -747,19 +759,35 @@ BEGIN
                    AND welcome_boost_paid = FALSE;
                 IF FOUND THEN
                     UPDATE public.profiles
-                       SET welcome_points = welcome_points + 1000, updated_at = now()
+                       SET welcome_points = welcome_points + 1000,
+                           total_points = COALESCE(total_points, 0) + 1000,
+                           updated_at = now()
                      WHERE id = v_par;
                 END IF;
             END LOOP;
         END IF;
     END IF;
 
-    -- Authoritative total = node points + referral earnings + welcome points.
-    SELECT COALESCE(SUM(total_points), 0) INTO v_total_pts
-      FROM public.node_telemetry WHERE user_id = p_user_id;
-    v_total_pts := v_total_pts
-        + COALESCE((SELECT SUM(points) FROM public.referral_earnings WHERE user_id = p_user_id), 0)
-        + COALESCE((SELECT SUM(welcome_points) FROM public.profiles WHERE id = p_user_id), 0);
+    -- Authoritative total is maintained ATOMICALLY (COALESCE(total_points,0) + this
+    -- tick's node delta + any welcome boost). Referral income for OTHER users was
+    -- already credited to their own profiles inside apply_referral_commission, so we
+    -- never re-derive the total from a SUM (which races across concurrent nodes).
+    UPDATE public.profiles
+       SET total_points = COALESCE(total_points, 0) + v_delta + v_welcome,
+           rank_name = CASE
+               WHEN COALESCE(total_points, 0) + v_delta + v_welcome >= 5000000 THEN 'Titan'
+               WHEN COALESCE(total_points, 0) + v_delta + v_welcome >= 1000000 THEN 'Conqueror'
+               WHEN COALESCE(total_points, 0) + v_delta + v_welcome >= 500000  THEN 'Diamond'
+               WHEN COALESCE(total_points, 0) + v_delta + v_welcome >= 250000  THEN 'Platinum'
+               WHEN COALESCE(total_points, 0) + v_delta + v_welcome >= 100000  THEN 'Gold'
+               WHEN COALESCE(total_points, 0) + v_delta + v_welcome >= 25000   THEN 'Silver'
+               WHEN COALESCE(total_points, 0) + v_delta + v_welcome >= 5000    THEN 'Bronze'
+               ELSE 'Iron' END,
+           streak_days = v_streak,
+           last_active_date = v_today,
+           updated_at = now()
+     WHERE id = p_user_id
+     RETURNING total_points INTO v_total_pts;
 
     v_rank := CASE
         WHEN v_total_pts >= 5000000 THEN 'Titan'
@@ -770,14 +798,6 @@ BEGIN
         WHEN v_total_pts >= 25000   THEN 'Silver'
         WHEN v_total_pts >= 5000    THEN 'Bronze'
         ELSE 'Iron' END;
-
-    UPDATE public.profiles
-       SET total_points = v_total_pts,
-           rank_name = v_rank,
-           streak_days = v_streak,
-           last_active_date = v_today,
-           updated_at = now()
-     WHERE id = p_user_id;
 
     RETURN jsonb_build_object(
         'node_id', v_node_id,

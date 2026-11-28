@@ -28,7 +28,7 @@ for name, size, margin in specs:
     img.save(os.path.join(ICON_DIR, name), "PNG")
     print(f"  icon {name:14s} {size}x{size}")
 
-# SVG master (clean scalable vector)
+# SVG master (clean scalable vector matching the Web Dashboard Network logo)
 svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
@@ -41,9 +41,13 @@ svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="12
   <g clip-path="url(#c)">
     <rect x="5" y="5" width="118" height="118" rx="25" ry="25" fill="none" stroke="#4ADE80" stroke-opacity="0.85" stroke-width="1.5"/>
   </g>
-  <text x="64" y="64" text-anchor="middle" dominant-baseline="central"
-        font-family="'Segoe UI', Arial, Helvetica, sans-serif" font-weight="800"
-        font-size="84" fill="#050A07">Æ</text>
+  <g transform="translate(25.6, 25.6) scale(3.2)" stroke="#050A07" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <rect x="9" y="2" width="6" height="6" rx="1.2"/>
+    <rect x="2" y="16" width="6" height="6" rx="1.2"/>
+    <rect x="16" y="16" width="6" height="6" rx="1.2"/>
+    <path d="M12 8v4"/>
+    <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/>
+  </g>
 </svg>
 """
 for svg_path in [
@@ -53,6 +57,14 @@ for svg_path in [
     with open(svg_path, "w", encoding="utf-8") as fh:
         fh.write(svg)
     print(f"  svg   {os.path.relpath(svg_path, ROOT)}")
+
+# Also generate web public icons
+pwa_dir = os.path.join(ROOT, "web", "public", "icons")
+os.makedirs(pwa_dir, exist_ok=True)
+squircle_icon(192, supersample=4).save(os.path.join(pwa_dir, "icon-192.png"), "PNG")
+squircle_icon(512, supersample=2).save(os.path.join(pwa_dir, "icon-512.png"), "PNG")
+squircle_icon(512, supersample=2, with_margin=True).save(os.path.join(pwa_dir, "icon-maskable-512.png"), "PNG")
+squircle_icon(512, supersample=2).save(os.path.join(ROOT, "web", "public", "aetheron-logo.png"), "PNG")
 
 # Wire manifest icon paths
 manifest_path = os.path.join(ROOT, "extension", "manifest.json")

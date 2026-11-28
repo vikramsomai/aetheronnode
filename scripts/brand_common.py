@@ -104,10 +104,10 @@ def drop_shadow(size, box, radius, blur=18, alpha=90, offset=(0, 10)):
 
 
 # ---------------------------------------------------------------------------
-# The Æ squircle app icon (vector-style, supersampled for crisp edges)
+# The Network Squircle app icon (vector-style, supersampled for crisp edges)
 # ---------------------------------------------------------------------------
 def squircle_icon(size, supersample=8, with_margin=False):
-    """Render the Aetheron Æ squircle at `size` px.
+    """Render the Aetheron Network squircle at `size` px.
 
     with_margin=True produces a 128-style canvas where the artwork occupies the
     inner 96px (centered) with a transparent margin, per Chrome icon guidelines.
@@ -139,14 +139,29 @@ def squircle_icon(size, supersample=8, with_margin=False):
     top = hl.crop((0, 0, S, int(S * 0.42)))
     icon.alpha_composite(top, (0, 0))
 
-    # Æ monogram — bold geometric, thick strokes, ink on emerald.
+    # Network DePIN Emblem (top node, trunk, 2 peer nodes) — ink on emerald.
     d = ImageDraw.Draw(icon)
-    f = font("bold", int(S * 0.64))
-    bb = d.textbbox((0, 0), "\u00C6", font=f)  # Æ
-    tw, th = bb[2] - bb[0], bb[3] - bb[1]
-    tx = (S - tw) / 2 - bb[0]
-    ty = (S - th) / 2 - bb[1] - int(S * 0.02)
-    d.text((tx, ty), "\u00C6", font=f, fill=INK)
+    scale = (S * 0.58) / 24.0
+    ox = (S - 24 * scale) / 2
+    oy = (S - 24 * scale) / 2
+    sw = max(2, int(round(2.3 * scale)))
+    rx = max(1, int(round(1.2 * scale)))
+
+    # 3 node rects:
+    top_box = (ox + 9 * scale, oy + 2 * scale, ox + 15 * scale, oy + 8 * scale)
+    bl_box = (ox + 2 * scale, oy + 16 * scale, ox + 8 * scale, oy + 22 * scale)
+    br_box = (ox + 16 * scale, oy + 16 * scale, ox + 22 * scale, oy + 22 * scale)
+
+    # Connector paths
+    d.line([(ox + 12 * scale, oy + 8 * scale), (ox + 12 * scale, oy + 12 * scale)], fill=INK, width=sw)
+    d.line([(ox + 5 * scale, oy + 12 * scale), (ox + 19 * scale, oy + 12 * scale)], fill=INK, width=sw)
+    d.line([(ox + 5 * scale, oy + 12 * scale), (ox + 5 * scale, oy + 16 * scale)], fill=INK, width=sw)
+    d.line([(ox + 19 * scale, oy + 12 * scale), (ox + 19 * scale, oy + 16 * scale)], fill=INK, width=sw)
+
+    # Node boxes (hollow, crisp stroke)
+    d.rounded_rectangle(top_box, radius=rx, outline=INK, width=sw)
+    d.rounded_rectangle(bl_box, radius=rx, outline=INK, width=sw)
+    d.rounded_rectangle(br_box, radius=rx, outline=INK, width=sw)
 
     return icon.resize((size, size), Image.Resampling.LANCZOS)
 

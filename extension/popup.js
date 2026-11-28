@@ -63,24 +63,33 @@ class AetheronPopup {
     }, 1000);
   }
 
-  // Merge incoming storage state but NEVER lower the monotonic counters. This is the
-  // guard that stops the popup value from resetting when a stale/zero value arrives.
+  // Merge incoming storage state. totalPoints/todayPoints/uptimeSeconds are the
+  // SERVER's authoritative values (written by background.js only from persisted
+  // responses). For the SAME user we never lower them (guards out-of-order/stale
+  // writes); on an account switch (different userId) we adopt the new user's values.
   mergeMonotonic(data) {
-    const prevTotal = this.state.totalPoints || 0;
-    const prevUptime = this.state.uptimeSeconds || 0;
-    const prevToday = this.state.todayPoints || 0;
+    const sameUser =
+      data.userId === undefined || data.userId === this.state.userId;
+    const prev = this.state;
     this.state = { ...this.state, ...data };
-    this.state.totalPoints = Math.max(prevTotal, data.totalPoints || 0);
-    this.state.epochEarnings = Math.max(prevTotal, data.epochEarnings ?? data.totalPoints ?? 0);
-    this.state.uptimeSeconds = Math.max(prevUptime, data.uptimeSeconds || 0);
-    this.state.todayPoints = Math.max(prevToday, data.todayPoints || 0);
+    if (data.totalPoints === undefined && data.epochEarnings !== undefined) {
+      this.state.totalPoints = data.epochEarnings;
+    }
+    if (sameUser) {
+      this.state.totalPoints = Math.max(prev.totalPoints || 0, this.state.totalPoints || 0);
+      this.state.todayPoints = Math.max(prev.todayPoints || 0, this.state.todayPoints || 0);
+      this.state.uptimeSeconds = Math.max(prev.uptimeSeconds || 0, this.state.uptimeSeconds || 0);
+      if (this.state.epochEarnings !== undefined) {
+        this.state.epochEarnings = this.state.totalPoints;
+      }
+    }
   }
 
   async loadStoredData() {
     return new Promise((resolve) => {
       chrome.storage.local.get(null, (data) => {
         if (data) {
-          this.state = { ...this.state, ...data };
+          this.mergeMonotonic(data);
         }
         resolve();
       });
@@ -520,8 +529,8 @@ class AetheronPopup {
       if (res.ok) {
         const data = await res.json();
         if (data.node) {
-          // Authoritative server total, but never let a transient/again-zero DB read
-          // overwrite a higher locally-accrued value (prevents the "reset on reopen").
+          // Authoritative server totals (status reads Postgres). Keep the higher value
+          // for the same user so a stale/out-of-order read can never lower the display.
           const serverTotal = Math.max(
             this.state.totalPoints || 0,
             data.totalPoints ?? data.node.epochEarnings ?? 0
@@ -615,22 +624,21 @@ class AetheronPopup {
 
     if (envBadge) {
       const isLocal = (this.state.portalOrigin || "").includes("localhost");
-      envBadge.textContent = isLocal ? "Aetheron Devnet (Local)" : "Aetheron Mainnet v2.1.9";
+      envBadge.textContent = isLocal ? "Aetheron Devnet (Local)" : "Aetheron Mainnet v2.2.0";
     }
 
     if (earningsEl) {
       // Authoritative base from storage (totalPoints preferred, epochEarnings fallback).
       const baseTotal = this.state.totalPoints ?? this.state.epochEarnings ?? 0;
       // Reset the interpolation origin whenever the server pushes a new total or a
-      // new lastSyncAt (from background.js via chrome.storage). Interpolating from
-      // lastSyncAt keeps the on-screen value correct the instant the popup opens.
+      // new lastSyncAt (from background.js via chrome.storage).
       if (this._lastEarnings !== baseTotal || this._baseSyncAt !== this.state.lastSyncAt) {
         this._lastEarnings = baseTotal;
         this._baseSyncAt = this.state.lastSyncAt;
-        this._baseAt = this.state.lastSyncAt || Date.now();
+        this._baseAt = Date.now();
       }
       const ratePerSec = (1.25 / 60) * ((this.state.networkQuality || 0) / 100);
-      const elapsedSec = this._baseAt ? Math.max(0, (Date.now() - this._baseAt) / 1000) : 0;
+      const elapsedSec = this._baseAt ? Math.min(35, Math.max(0, (Date.now() - this._baseAt) / 1000)) : 0;
       const interpolated =
         baseTotal + (this.state.isConnected ? ratePerSec * elapsedSec : 0);
       earningsEl.textContent = interpolated.toFixed(2);

@@ -10,5 +10,7 @@ export async function authedFetch(input: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers || {});
   if (token) headers.set("Authorization", `Bearer ${token}`);
   headers.set("Content-Type", headers.get("Content-Type") || "application/json");
-  return fetch(input, { ...init, headers });
+  // Dashboard/status reads must always be live — never a cached snapshot that could
+  // overwrite newer points with a stale value.
+  return fetch(input, { cache: "no-store", ...init, headers });
 }

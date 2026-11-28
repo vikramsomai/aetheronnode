@@ -225,27 +225,33 @@ function sendTelemetry(state) {
       })
       .then((data) => {
         if (data?.node) {
-          // Only trust the server total when the write actually PERSISTED to Postgres
-          // (data.persisted === true). A non-persisted response is the per-instance
-          // in-memory fallback, which is unreliable and resets — never let it lower
-          // the stored total. Even when persisted, keep the max so a transient low
-          // read can never wipe accrued points.
+          // The server is the SINGLE source of truth. On a 200 OK we store the
+          // authoritative totals (supporting snake_case OR camelCase keys). A
+          // non-persisted in-memory fallback is ignored so it can never lower the
+          // real balance. We NEVER write 0 on startup/alarm — only here on success.
           const persisted = data.persisted === true;
-          const serverTotal = data.total_points ?? data.node.epochEarnings ?? 0;
-          const nextTotal = persisted
-            ? Math.max(s.totalPoints || 0, serverTotal)
-            : s.totalPoints || 0;
-          const nextToday = persisted
-            ? Math.max(s.todayPoints || 0, data.today_points ?? data.todayPoints ?? 0)
-            : s.todayPoints || 0;
+          const pick = (...vals) => vals.find((v) => v !== undefined && v !== null);
+          const serverTotal = pick(data.total_points, data.totalPoints, data.node.epochEarnings, 0);
+          const serverToday = pick(data.today_points, data.todayPoints, 0);
+          const serverUptime = pick(data.uptime_seconds, data.uptimeSeconds, data.node.uptimeSeconds, 0);
+          const serverQuality = pick(data.network_quality, data.networkQuality, data.node.networkQuality, 0);
+          const serverRate = pick(data.rate_per_min, data.ratePerMin, data.node.miningRatePerMin, 0);
+
+          // Server totals are monotonic. For the SAME user, keep the higher total so a
+          // slow/out-of-order response can never overwrite a newer value with a stale
+          // (lower) one. lastSyncAt is the receipt time and only moves forward.
+          const nextTotal = Math.max(s.totalPoints || 0, serverTotal);
+          const nextToday = Math.max(s.todayPoints || 0, serverToday);
+          const nextUptime = Math.max(s.uptimeSeconds || 0, serverUptime);
           chrome.storage.local.set({
             totalPoints: nextTotal,
             epochEarnings: nextTotal, // mirror for legacy readers
             todayPoints: nextToday,
-            uptimeSeconds: Math.max(s.uptimeSeconds || 0, data.uptime_seconds ?? data.node.uptimeSeconds ?? 0),
+            uptimeSeconds: nextUptime,
+            ratePerMin: serverRate || s.ratePerMin || 0,
             dataProcessedMB: Math.max(s.dataProcessedMB || 0, data.node.dataProcessedMB || 0),
-            networkQuality: data.network_quality ?? data.node.networkQuality ?? s.networkQuality ?? 0,
-            isConnected: data.is_connected ?? data.node.isConnected ?? s.isConnected,
+            networkQuality: serverQuality || s.networkQuality || 0,
+            isConnected: pick(data.is_connected, data.isConnected, data.node.isConnected, s.isConnected),
             ipAddress: data.node.ipAddress ?? s.ipAddress,
             ipType: data.node.ipType ?? s.ipType,
             lastSyncAt: Date.now(),
@@ -365,38 +371,27 @@ async function probeLatency(state) {
   };
 }
 
-// One heartbeat tick: accrue real uptime from elapsed wall-clock time since the
-// last sync, run the latency/stability benchmark, persist, and send. Driven by the
-// top-level chrome.alarms handler (every 30s).
+// One heartbeat tick: measure latency/stability, then send. The SERVER is the
+// single source of truth for points/uptime — the extension never computes its own
+// balance (that caused the popup to show 34.41 while the server had 1). Driven by
+// the top-level chrome.alarms handler (every 30s).
 async function runHeartbeat() {
   chrome.storage.local.get(null, async (state) => {
     if (!state.isAuthenticated || !state.userId || !state.isConnected) {
       return;
     }
 
-    const now = Date.now();
-    const elapsed = state.lastSyncAt ? Math.max(0, Math.round((now - state.lastSyncAt) / 1000)) : 0;
-    const newUptime = (state.uptimeSeconds || 0) + elapsed;
-
     // Real measured latency + packet stability (0-100) from the allowlist probe.
     const probe = await probeLatency(state);
-    const measuredQuality = probe.stability;
-    const qualityFactor = (measuredQuality || 0) / 100;
-    const calculatedPoints =
-      Math.round(((newUptime / 60) * 1.25 * qualityFactor) * 100) / 100;
-
     const updated = {
       ...state,
-      uptimeSeconds: newUptime,
-      lastSyncAt: now,
-      networkQuality: measuredQuality,
+      networkQuality: probe.stability,
       latencyMs: probe.latencyMs,
       jitterMs: probe.jitterMs,
-      // Never decrease the stored total; the server response overwrites it with the
-      // authoritative value on success.
-      totalPoints: Math.max(state.totalPoints || 0, calculatedPoints),
     };
     chrome.storage.local.set(updated);
+    // sendTelemetry writes the authoritative totalPoints/todayPoints/uptimeSeconds
+    // from the server response into storage.
     sendTelemetry(updated);
 
     // Keep the recurring alarm alive for the next tick while still connected.

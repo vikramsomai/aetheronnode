@@ -4,6 +4,12 @@ import { verifyRequestUser } from "@/lib/auth";
 import { fetchUserNodes, fetchUserDailyStats, seedUserBaselineToSupabase, fetchProfileStreak, userScopedClient } from "@/lib/supabase";
 import { getReferralSummary } from "@/lib/referrals";
 
+// Always hit Supabase live for the authenticated user — never serve a cached or
+// stale snapshot that could overwrite newer points on the client.
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
+
 // Demo seeding populates a realistic fleet so the dashboard is not empty on first
 // load. It is OFF by default everywhere (dev and prod) and ONLY runs when the
 // deployment explicitly sets ENABLE_DEMO_SEED=true, so no environment ever
@@ -304,5 +310,5 @@ export async function GET(req: Request) {
       totalReferralEarnings: referralEarnings,
     },
     timestamp: Date.now(),
-  });
+  }, { headers: { "Cache-Control": "no-store, max-age=0" } });
 }

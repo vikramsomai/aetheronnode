@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { updateGrassNode, toggleFleetDevice, getFleetState } from "@/lib/nodeStore";
-import { recordNodeHeartbeatRpc, setNodeConnectionRpc, fetchUserNodes } from "@/lib/supabase";
+import { recordNodeHeartbeatRpc, setNodeConnectionRpc, fetchUserNodes, userScopedClient } from "@/lib/supabase";
 import { verifyRequestUser } from "@/lib/auth";
 
 // POST /api/node/telemetry
@@ -192,17 +192,56 @@ export async function POST(req: Request) {
         }
       : updatedNode;
 
+    let persisted = Boolean(result);
+    if (!result) {
+      // Fallback: persist directly to Supabase public.node_telemetry table
+      try {
+        const client = userScopedClient(token);
+        const { error: upsertErr } = await client.from("node_telemetry").upsert({
+          node_id: updatedNode.nodeId,
+          device_id: deviceKey,
+          device_name:
+            devType === "desktop"
+              ? "Desktop Resident Node"
+              : devType === "mobile"
+              ? "Mobile Node"
+              : "Chrome Node",
+          device_type: devType,
+          user_id: userId,
+          user_email: userEmail || null,
+          ip_address: clientIp || "127.0.0.1",
+          ip_type: ipType || "residential",
+          network_quality: sanitizedQuality,
+          is_connected: connectBool,
+          uptime_seconds: updatedNode.uptimeSeconds,
+          data_processed_mb: updatedNode.dataProcessedMB,
+          uptime_points: updatedNode.uptimePoints,
+          network_points: updatedNode.networkPoints,
+          total_points: updatedNode.epochEarnings,
+          mining_rate_per_min: Math.round(1.25 * (sanitizedQuality / 100) * 100) / 100,
+          last_ping: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+        if (!upsertErr) {
+          persisted = true;
+        }
+      } catch (err: any) {
+        console.warn("Direct node_telemetry upsert fallback:", err?.message || err);
+      }
+    }
+
     return NextResponse.json({
       success: true,
-      persisted: Boolean(result),
+      persisted,
       node: nodePayload,
-      todayPoints: result?.today_points ?? 0,
+      todayPoints: result?.today_points ?? nodePayload.networkPoints ?? 0,
       // Canonical top-level fields consumed by the Chrome extension background worker.
       total_points: result?.total_points ?? nodePayload.epochEarnings ?? 0,
-      today_points: result?.today_points ?? 0,
+      today_points: result?.today_points ?? nodePayload.networkPoints ?? 0,
       uptime_seconds: result?.uptime_seconds ?? nodePayload.uptimeSeconds ?? 0,
       network_quality: result?.network_quality ?? nodePayload.networkQuality ?? 0,
       is_connected: result?.is_connected ?? nodePayload.isConnected ?? false,
+      rate_per_min: Math.round(1.25 * ((nodePayload.networkQuality || 0) / 100) * 100) / 100,
       profile: result
         ? { totalPoints: result.profile_total_points, rankName: result.rank_name }
         : undefined,
