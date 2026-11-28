@@ -14,7 +14,8 @@ export default function LoginPage() {
 
   useEffect(() => {
     // Surface OAuth callback errors (e.g. "state is bad") passed via ?error=.
-    const oauthError = new URLSearchParams(window.location.search).get("error");
+    const params = new URLSearchParams(window.location.search);
+    const oauthError = params.get("error_description") || params.get("error");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of an external URL value on mount
     if (oauthError) setError(oauthError);
 
