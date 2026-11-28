@@ -145,7 +145,7 @@ export default function HistoryPage() {
     }
 
     loadLedger();
-  }, []);
+  }, [currentEpochLabel]);
 
   const exportCSV = () => {
     if (records.length === 0) return;

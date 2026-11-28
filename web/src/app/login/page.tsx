@@ -79,7 +79,7 @@ export default function LoginPage() {
           />
           <h1 className="text-xl font-bold tracking-tight text-white">Aetheron Protocol</h1>
           <p className="text-[#849389] text-xs text-center mt-1">
-            Sign in with Supabase to access your DePIN bandwidth node and reward dashboard.
+            Sign in to access your node telemetry, Epoch 1 rewards, and fleet dashboard.
           </p>
         </div>
 
@@ -91,12 +91,14 @@ export default function LoginPage() {
 
         <form onSubmit={handleEmailLogin} className="space-y-4">
           <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground/80">Email Address</label>
+            <label htmlFor="login-email" className="text-sm font-medium text-foreground/80">Email Address</label>
             <div className="relative">
               <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
               <input 
+                id="login-email"
                 type="email" 
                 required
+                aria-label="Email Address"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full bg-black/40 border border-white/10 rounded-xl py-3 pl-10 pr-4 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all text-white"
@@ -107,13 +109,15 @@ export default function LoginPage() {
           
           <div className="space-y-2">
             <div className="flex justify-between items-center">
-              <label className="text-sm font-medium text-foreground/80">Password</label>
+              <label htmlFor="login-password" className="text-sm font-medium text-foreground/80">Password</label>
             </div>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
               <input 
+                id="login-password"
                 type="password" 
                 required
+                aria-label="Password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full bg-black/40 border border-white/10 rounded-xl py-3 pl-10 pr-4 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all text-white"

@@ -234,6 +234,9 @@ export default function LandingPage() {
               <Link href={dashboardHref()} className="px-5 py-3.5 rounded-lg border border-white/[0.12] hover:bg-white/[0.04] text-sm font-medium transition-colors flex items-center justify-center active:scale-[0.98]">
                 Open dashboard
               </Link>
+              <a href="/aetheron-node-extension.zip" download="aetheron-node-extension.zip" className="px-4 py-3.5 rounded-lg bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.08] text-xs font-mono text-[#a0b4a8] hover:text-white transition-colors flex items-center justify-center gap-1.5 active:scale-[0.98]" title="Download unpacked extension .zip directly">
+                <Download size={14} className="text-[#26c764]" /> Direct .zip
+              </a>
             </div>
 
             <p className="mt-3 text-[11px] text-[#5f6f66] max-w-xl leading-relaxed">

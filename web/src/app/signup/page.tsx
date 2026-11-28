@@ -105,7 +105,7 @@ function SignupContent() {
           />
           <h1 className="text-xl font-bold tracking-tight text-white">Join Aetheron Network</h1>
           <p className="text-[#849389] text-xs text-center mt-1">
-            Connect your node, benchmark residential uptime, and earn Epoch 1 Genesis rewards with Supabase Auth.
+            Connect your node, benchmark residential uptime, and earn Epoch 1 pioneer rewards.
           </p>
         </div>
 
@@ -125,12 +125,14 @@ function SignupContent() {
 
         <form onSubmit={handleEmailSignup} className="space-y-4">
           <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground/80">Operator Username</label>
+            <label htmlFor="signup-username" className="text-sm font-medium text-foreground/80">Operator Username</label>
             <div className="relative">
               <User className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
               <input 
+                id="signup-username"
                 type="text" 
                 required
+                aria-label="Operator Username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 className="w-full bg-black/40 border border-white/10 rounded-xl py-3 pl-10 pr-4 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all text-white"
@@ -140,12 +142,14 @@ function SignupContent() {
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground/80">Email Address</label>
+            <label htmlFor="signup-email" className="text-sm font-medium text-foreground/80">Email Address</label>
             <div className="relative">
               <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
               <input 
+                id="signup-email"
                 type="email" 
                 required
+                aria-label="Email Address"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full bg-black/40 border border-white/10 rounded-xl py-3 pl-10 pr-4 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all text-white"
@@ -155,13 +159,15 @@ function SignupContent() {
           </div>
           
           <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground/80">Password</label>
+            <label htmlFor="signup-password" className="text-sm font-medium text-foreground/80">Password</label>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
               <input 
+                id="signup-password"
                 type="password" 
                 required
                 minLength={6}
+                aria-label="Password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full bg-black/40 border border-white/10 rounded-xl py-3 pl-10 pr-4 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all text-white"
@@ -172,7 +178,7 @@ function SignupContent() {
 
           <div className="space-y-2">
             <div className="flex justify-between items-center">
-              <label className="text-sm font-medium text-foreground/80">Referral Code</label>
+              <label htmlFor="signup-refcode" className="text-sm font-medium text-foreground/80">Referral Code</label>
               <span className="text-xs text-primary flex items-center gap-1 font-medium">
                 <CheckCircle2 size={12} /> Tier 1 Linked
               </span>
