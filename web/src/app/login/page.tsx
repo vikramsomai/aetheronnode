@@ -13,6 +13,11 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    // Surface OAuth callback errors (e.g. "state is bad") passed via ?error=.
+    const oauthError = new URLSearchParams(window.location.search).get("error");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of an external URL value on mount
+    if (oauthError) setError(oauthError);
+
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user) {
         goToDashboard();
@@ -37,7 +42,15 @@ export default function LoginPage() {
 
     try {
       await signInWithEmail(email, password);
-      goToDashboard();
+      // Confirm the session cookie is actually established before a full-page
+      // handoff, otherwise the dashboard would bounce us back here.
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.user) {
+        goToDashboard();
+      } else {
+        setError("Signed in but the session could not be established. Please try again.");
+        setLoading(false);
+      }
     } catch (err: any) {
       setError(err.message || "Invalid credentials or account not found.");
       setLoading(false);

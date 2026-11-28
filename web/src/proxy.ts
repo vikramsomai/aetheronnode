@@ -1,29 +1,27 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-// Host-based subdomain routing (Next.js 16 `proxy` convention — replaces the
-// deprecated `middleware.ts`).
+// Host-based routing (Next.js 16 `proxy` convention — replaces deprecated middleware.ts).
+// Canonical hosts are https://aetheronnode.com (marketing) and https://app.aetheronnode.com
+// (dashboard). Any other host variant (www., www.app., raw *.vercel.app) is normalized
+// with an explicit redirect so .vercel.app URLs never leak into the address bar.
 //
-//   app.aetheronnode.com  -> serves the dashboard
-//     /            -> /dashboard        (rewrite)
-//     /rewards     -> /dashboard/rewards (rewrite)
-//     /history     -> /dashboard/history
-//     /profile     -> /dashboard/profile
-//     /settings    -> /dashboard/settings
-//     /dashboard, /login, /signup, /privacy, /api, /_next -> untouched
-//
-//   aetheronnode.com / www.aetheronnode.com -> marketing site at /
-//     /dashboard*  -> 302 to https://app.aetheronnode.com/ (canonical dashboard)
+//   Rule A  www.aetheronnode.com      -> 308 https://aetheronnode.com/<path>
+//   Rule B  www.app.aetheronnode.com  -> 308 https://app.aetheronnode.com/<path>
+//   Rule C  app.aetheronnode.com      -> dashboard rewrites (/, /rewards, /history, ...)
+//   Rule D  aetheronnode.com          -> landing at / ; /dashboard* -> 307 app subdomain
 
 const APP_ORIGIN = "https://app.aetheronnode.com";
+const ROOT_ORIGIN = "https://aetheronnode.com";
 
-// Paths that must pass through untouched on the app subdomain so auth, the
-// already-prefixed dashboard routes, and API calls keep working.
+// Paths that pass through untouched on the app subdomain so auth, the already
+// dashboard-prefixed routes, and API calls keep working.
 const PASSTHROUGH_PREFIXES = [
   "/dashboard",
   "/login",
   "/signup",
   "/privacy",
+  "/auth",
   "/api",
   "/_next",
 ];
@@ -44,32 +42,64 @@ export function proxy(request: NextRequest) {
     .trim()
     .toLowerCase();
 
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
+  const pathAndQuery = `${pathname}${search}`;
 
-  const isAppSubdomain = host === "app.aetheronnode.com" || host.startsWith("app.");
-  const isRootDomain =
-    host === "aetheronnode.com" || host === "www.aetheronnode.com";
+  // Rule E: any raw *.vercel.app host (production preview/deployment URLs) is
+  // permanently redirected to the canonical domain so .vercel.app never leaks.
+  // /dashboard* goes to the app subdomain; everything else to the apex.
+  if (host.endsWith(".vercel.app")) {
+    const target =
+      pathname === "/dashboard" || pathname.startsWith("/dashboard/")
+        ? APP_ORIGIN
+        : ROOT_ORIGIN;
+    return NextResponse.redirect(new URL(pathAndQuery, target), 308);
+  }
 
-  if (isAppSubdomain) {
+  // Rule B: www.app.aetheronnode.com -> app.aetheronnode.com (308 permanent).
+  if (host === "www.app.aetheronnode.com") {
+    return NextResponse.redirect(new URL(pathAndQuery, APP_ORIGIN), 308);
+  }
+
+  // Rule A: www.aetheronnode.com -> apex (308 permanent).
+  if (host === "www.aetheronnode.com") {
+    return NextResponse.redirect(new URL(pathAndQuery, ROOT_ORIGIN), 308);
+  }
+
+  // Rule C: app.aetheronnode.com -> serve the dashboard.
+  if (host === "app.aetheronnode.com") {
     if (isPassthrough(pathname)) {
       return NextResponse.next();
     }
     if (pathname === "/") {
       return NextResponse.rewrite(new URL("/dashboard", request.url));
     }
-    // /rewards -> /dashboard/rewards, etc.
+    // /rewards -> /dashboard/rewards, /history -> /dashboard/history, etc.
     return NextResponse.rewrite(new URL(`/dashboard${pathname}`, request.url));
   }
 
-  if (isRootDomain) {
-    // Send direct dashboard hits on the apex to the canonical app subdomain.
-    // (In local dev the host is localhost, so this branch never runs there.)
-    if (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) {
-      return NextResponse.redirect(new URL("/", APP_ORIGIN));
+  // Rule D: aetheronnode.com (apex) -> marketing site; never redirect / to /dashboard.
+  if (host === "aetheronnode.com") {
+    // Auth + dashboard must happen on the app subdomain so the Supabase session
+    // cookie (scoped to app.aetheronnode.com) is the one written and read. If a
+    // user lands on the apex /login, /signup, or /dashboard, 307 them to the same
+    // path on app.aetheronnode.com BEFORE any auth flow starts. This prevents the
+    // cross-subdomain bounce (apex session != app session).
+    if (
+      pathname === "/login" ||
+      pathname === "/signup" ||
+      pathname === "/dashboard" ||
+      pathname.startsWith("/dashboard/")
+    ) {
+      return NextResponse.redirect(
+        new URL(pathAndQuery, APP_ORIGIN),
+        307
+      );
     }
     return NextResponse.next();
   }
 
+  // Local dev (localhost) and any other host: pass through untouched.
   return NextResponse.next();
 }
 

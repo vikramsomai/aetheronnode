@@ -1,3 +1,4 @@
+import { createBrowserClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import type { AetheronFleetState, DailyEpochStat } from "@/lib/nodeStore";
 
@@ -14,41 +15,21 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
 // Browser and server-safe Supabase client singleton.
 //
 // In production the dashboard is split across `aetheronnode.com` (marketing) and
-// `app.aetheronnode.com` (app). localStorage is per-origin, so a session created
-// on the apex would not be visible on the app subdomain. We therefore persist the
-// auth session in a cookie scoped to `.aetheronnode.com` so login on either
-// subdomain is shared seamlessly. In dev (localhost) we keep the default
-// localStorage, since a parent-domain cookie cannot be set for localhost.
+// `app.aetheronnode.com` (app). We use the PKCE flow (@supabase/ssr) with the auth
+// cookies scoped to `.aetheronnode.com` so the code verifier and session are shared
+// across both subdomains, and the server callback route (/auth/callback) exchanges
+// the OAuth code. In dev (localhost) a parent-domain cookie cannot be set, so the
+// default host-only cookie is used.
 const isProd = process.env.NODE_ENV === "production";
 
-const cookieStorage = {
-  getItem(key: string): string | null {
-    if (typeof document === "undefined") return null;
-    const name = encodeURIComponent(key) + "=";
-    const hit = document.cookie.split("; ").find((c) => c.startsWith(name));
-    return hit ? decodeURIComponent(hit.slice(name.length)) : null;
-  },
-  setItem(key: string, value: string): void {
-    if (typeof document === "undefined") return;
-    document.cookie =
-      `${encodeURIComponent(key)}=${encodeURIComponent(value)}` +
-      `; path=/; SameSite=Lax; Secure${isProd ? "; domain=.aetheronnode.com" : ""}`;
-  },
-  removeItem(key: string): void {
-    if (typeof document === "undefined") return;
-    document.cookie =
-      `${encodeURIComponent(key)}=; path=/; Max-Age=0; SameSite=Lax; Secure` +
-      `${isProd ? "; domain=.aetheronnode.com" : ""}`;
-  },
-};
-
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+export const supabase = createBrowserClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: true,
-    ...(isProd ? { storage: cookieStorage } : {}),
+    flowType: "pkce",
+    detectSessionInUrl: false, // the server /auth/callback route handles the code exchange
   },
+  cookieOptions: isProd
+    ? { domain: ".aetheronnode.com", path: "/", sameSite: "lax", secure: true }
+    : undefined,
 });
 
 // Server-side client scoped to a user's JWT so RLS (auth.uid() = user_id) applies.
@@ -225,6 +206,7 @@ export async function signUpWithEmail(
     password,
     options: {
       data: metadata || {},
+      emailRedirectTo: postAuthRedirect(),
     },
   });
   if (error) throw error;
@@ -240,11 +222,17 @@ export async function signInWithEmail(email: string, password: string) {
   return data;
 }
 
+// Post-authentication landing URL. Always the canonical callback on the CURRENT
+// origin (app.aetheronnode.com in production, localhost in dev) so the PKCE code
+// verifier cookie — scoped to this origin's host — is present when the server
+// /auth/callback route exchanges the code. Never falls back to a *.vercel.app URL.
+function postAuthRedirect(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  return `${window.location.origin}/auth/callback`;
+}
+
 export async function signInWithGoogle() {
-  const redirectTo =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/dashboard`
-      : undefined;
+  const redirectTo = postAuthRedirect();
 
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "google",

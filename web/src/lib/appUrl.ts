@@ -27,3 +27,15 @@ export function goToDashboard(subpath = ""): void {
     window.location.href = dashboardHref(subpath);
   }
 }
+
+// Returns the href for an auth page (login/signup). In production these live on
+// the app subdomain so the Supabase session cookie is written and read on the
+// same host that runs the dashboard (no cross-subdomain bounce). On localhost we
+// use the in-app path.
+export function authHref(subpath = ""): string {
+  const clean = String(subpath).replace(/^\/+/, "");
+  if (IS_PRODUCTION) {
+    return clean ? `${APP_ORIGIN}/${clean}` : `${APP_ORIGIN}/login`;
+  }
+  return clean ? `/${clean}` : "/login";
+}

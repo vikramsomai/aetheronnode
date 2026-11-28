@@ -65,7 +65,15 @@ function SignupContent() {
         }),
       }).catch(() => {});
 
-      goToDashboard();
+      // If email confirmation is required there is no active session yet; send the
+      // user to login instead of a dashboard that would immediately bounce back.
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.user) {
+        goToDashboard();
+      } else {
+        setError("Account created. Check your email to confirm, then sign in.");
+        setLoading(false);
+      }
     } catch (err: any) {
       setError(err.message || "Failed to create account in Supabase.");
       setLoading(false);

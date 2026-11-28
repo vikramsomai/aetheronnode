@@ -7,7 +7,7 @@ import { Network, LayoutDashboard, Settings, Gift, Clock, LogOut, Loader2, User,
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { signOut, supabase, getPermanentWallet, saveWalletPermanently } from "@/lib/supabase";
-import type { User as SupabaseUser } from "@supabase/supabase-js";
+import type { User as SupabaseUser, Session } from "@supabase/supabase-js";
 import { WalletConnectModal } from "@/components/WalletConnectModal";
 
 function cn(...inputs: ClassValue[]) {
@@ -62,35 +62,51 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     let isMounted = true;
+    // `authResolved` flips true only once Supabase emits INITIAL_SESSION (or
+    // SIGNED_OUT). Until then we MUST NOT redirect to /login: immediately after
+    // the OAuth callback the session cookie is still hydrating and getSession()
+    // can transiently return null, which would bounce the user back to /login
+    // and create a redirect loop.
+    let authResolved = false;
 
+    const applySession = (session: Session | null) => {
+      if (!isMounted) return;
+      if (session?.user) {
+        setUser(session.user);
+        setLoading(false);
+        getPermanentWallet(session.user.id).then((w) => {
+          if (isMounted && w) setWallet(w);
+        });
+      } else if (authResolved) {
+        // Confirmed signed-out (post INITIAL_SESSION / SIGNED_OUT): safe to leave.
+        setUser(null);
+        setLoading(false);
+        router.push("/login");
+      }
+      // else: keep the spinner while the initial session is still resolving.
+    };
+
+    // getSession() is only a hint used to paint the dashboard faster; the
+    // authoritative redirect decision is deferred to INITIAL_SESSION below.
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!isMounted) return;
-      if (!session?.user) {
-        setUser(null);
-        router.push("/login");
-      } else {
+      if (session?.user) {
         setUser(session.user);
+        setLoading(false);
         getPermanentWallet(session.user.id).then((w) => {
           if (isMounted && w) setWallet(w);
         });
       }
-      setLoading(false);
     });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (!isMounted) return;
-      if (!session?.user) {
-        setUser(null);
-        router.push("/login");
-      } else {
-        setUser(session.user);
-        getPermanentWallet(session.user.id).then((w) => {
-          if (isMounted && w) setWallet(w);
-        });
+      if (event === "INITIAL_SESSION" || event === "SIGNED_OUT") {
+        authResolved = true;
       }
-      setLoading(false);
+      applySession(session);
     });
 
     getPermanentWallet().then((w) => {

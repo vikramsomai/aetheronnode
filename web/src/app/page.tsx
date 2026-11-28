@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { motion, useInView, animate } from "framer-motion";
-import { dashboardHref } from "@/lib/appUrl";
+import { dashboardHref, authHref } from "@/lib/appUrl";
 import {
   ArrowRight,
   Wifi,
@@ -187,10 +187,10 @@ export default function LandingPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Link href="/login" className="text-sm px-3 py-2 rounded-lg text-[#83948a] hover:text-[#f2f7f4] transition-colors">
+            <Link href={authHref("login")} className="text-sm px-3 py-2 rounded-lg text-[#83948a] hover:text-[#f2f7f4] transition-colors">
               Log in
             </Link>
-            <Link href="/signup" className="px-4 py-2 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors active:scale-[0.98]">
+            <Link href={authHref("signup")} className="px-4 py-2 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors active:scale-[0.98]">
               Start earning
             </Link>
           </div>
@@ -228,7 +228,7 @@ export default function LandingPage() {
             </p>
 
             <div className="mt-8 flex flex-col sm:flex-row gap-3">
-              <Link href="/signup" className="px-5 py-3.5 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors flex items-center justify-center gap-2 active:scale-[0.98]">
+              <Link href={authHref("signup")} className="px-5 py-3.5 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors flex items-center justify-center gap-2 active:scale-[0.98]">
                 <Download size={16} /> Add to Chrome <ArrowRight size={15} />
               </Link>
               <Link href={dashboardHref()} className="px-5 py-3.5 rounded-lg border border-white/[0.12] hover:bg-white/[0.04] text-sm font-medium transition-colors flex items-center justify-center active:scale-[0.98]">
@@ -587,7 +587,7 @@ export default function LandingPage() {
                   +{totalCalculated.toLocaleString()} <span className="text-base text-[#83948a]">pts / epoch</span>
                 </div>
               </div>
-              <Link href="/signup" className="px-6 py-3 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors active:scale-[0.98]">
+              <Link href={authHref("signup")} className="px-6 py-3 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors active:scale-[0.98]">
                 Get your referral link
               </Link>
             </div>
@@ -689,7 +689,7 @@ export default function LandingPage() {
               Join Epoch 1 and start earning points for the uptime your connection already provides.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
-              <Link href="/signup" className="px-6 py-3.5 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors flex items-center justify-center gap-2 active:scale-[0.98]">
+              <Link href={authHref("signup")} className="px-6 py-3.5 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors flex items-center justify-center gap-2 active:scale-[0.98]">
                 <Download size={16} /> Add to Chrome <ArrowRight size={15} />
               </Link>
               <Link href={dashboardHref()} className="px-6 py-3.5 rounded-lg border border-white/[0.12] hover:bg-white/[0.04] text-sm font-medium transition-colors flex items-center justify-center active:scale-[0.98]">
@@ -732,8 +732,8 @@ export default function LandingPage() {
             <Link href={dashboardHref()} className="hover:text-white transition-colors">Dashboard</Link>
             <Link href={dashboardHref("rewards")} className="hover:text-white transition-colors">Referrals</Link>
             <Link href="/privacy" className="hover:text-white transition-colors">Privacy</Link>
-            <Link href="/login" className="hover:text-white transition-colors">Log in</Link>
-            <Link href="/signup" className="text-[#26c764] hover:underline">Launch node</Link>
+            <Link href={authHref("login")} className="hover:text-white transition-colors">Log in</Link>
+            <Link href={authHref("signup")} className="text-[#26c764] hover:underline">Launch node</Link>
           </div>
         </div>
       </footer>
