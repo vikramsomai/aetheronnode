@@ -10,11 +10,13 @@ class AetheronPopup {
       referralCode: null,
       portalOrigin: "https://app.aetheronnode.com",
       isConnected: false,
+      totalPoints: 0,
       epochEarnings: 0,
       todayPoints: 0,
       dataProcessedMB: 0,
       uptimeSeconds: 0,
       networkQuality: 0,
+      lastSyncAt: 0,
       ipType: null,
       ipAddress: null,
     };
@@ -102,6 +104,15 @@ class AetheronPopup {
     if (openDashBtn) {
       openDashBtn.addEventListener("click", () => {
         chrome.tabs.create({ url: `${this.getPortalOrigin()}/dashboard` });
+      });
+    }
+
+    // Continue with Google: open the web login (app subdomain) in a new tab. After
+    // the user finishes, content.js auto-syncs the session back into the extension.
+    const googleBtn = document.getElementById("auth-google-btn");
+    if (googleBtn) {
+      googleBtn.addEventListener("click", () => {
+        chrome.tabs.create({ url: `${this.getPortalOrigin()}/login` });
       });
     }
 
@@ -384,10 +395,18 @@ class AetheronPopup {
       if (data.access_token && data.user) {
         await this.applyAuthenticatedSession({
           token: data.access_token,
+          refreshToken: data.refresh_token,
           userId: data.user.id,
           userEmail: data.user.email,
         });
         passwordInput.value = "";
+        // Direct login: start the node immediately and switch to the connected view.
+        this.state.isConnected = true;
+        chrome.storage.local.set({ isConnected: true, lastTickAt: Date.now() });
+        chrome.runtime.sendMessage({ type: "START_NODE" });
+        chrome.runtime.sendMessage({ action: "connect" }, () => this.syncStatusWithServer());
+        this.updateDisplay();
+        this.showFeedback("Signed in. Node connecting...", "success");
       } else {
         this.showFeedback("Unexpected auth response format.", "error");
       }
@@ -403,6 +422,7 @@ class AetheronPopup {
     const authPayload = {
       isAuthenticated: true,
       token: payload.token || "",
+      refreshToken: payload.refreshToken || "",
       userId: payload.userId || payload.uid || "user-aeth",
       userEmail: payload.userEmail || payload.email || "node@aetheronnode.com",
       referralCode:
@@ -477,15 +497,18 @@ class AetheronPopup {
       if (res.ok) {
         const data = await res.json();
         if (data.node) {
+          const serverTotal = data.totalPoints ?? data.node.epochEarnings ?? this.state.totalPoints ?? 0;
           const updates = {
-            epochEarnings: data.node.epochEarnings ?? this.state.epochEarnings,
+            totalPoints: serverTotal,
+            epochEarnings: serverTotal,
             todayPoints: data.todayPoints ?? this.state.todayPoints,
-            uptimeSeconds: data.node.uptimeSeconds ?? this.state.uptimeSeconds,
+            uptimeSeconds: Math.max(this.state.uptimeSeconds || 0, data.node.uptimeSeconds ?? 0),
             dataProcessedMB: data.node.dataProcessedMB ?? this.state.dataProcessedMB,
             networkQuality: data.node.networkQuality ?? this.state.networkQuality,
             ipAddress: data.node.ipAddress ?? this.state.ipAddress,
             ipType: data.node.ipType ?? this.state.ipType,
             isConnected: data.node.isConnected ?? this.state.isConnected,
+            lastSyncAt: Date.now(),
           };
           chrome.storage.local.set(updates);
           this.state = { ...this.state, ...updates };
@@ -550,11 +573,25 @@ class AetheronPopup {
 
     if (envBadge) {
       const isLocal = (this.state.portalOrigin || "").includes("localhost");
-      envBadge.textContent = isLocal ? "Aetheron Devnet (Local)" : "Aetheron Mainnet v2.1.4";
+      envBadge.textContent = isLocal ? "Aetheron Devnet (Local)" : "Aetheron Mainnet v2.1.6";
     }
 
     if (earningsEl) {
-      earningsEl.textContent = (this.state.epochEarnings || 0).toFixed(2);
+      // Authoritative base from storage (totalPoints preferred, epochEarnings fallback).
+      const baseTotal = this.state.totalPoints ?? this.state.epochEarnings ?? 0;
+      // Reset the interpolation origin whenever the server pushes a new total or a
+      // new lastSyncAt (from background.js via chrome.storage). Interpolating from
+      // lastSyncAt keeps the on-screen value correct the instant the popup opens.
+      if (this._lastEarnings !== baseTotal || this._baseSyncAt !== this.state.lastSyncAt) {
+        this._lastEarnings = baseTotal;
+        this._baseSyncAt = this.state.lastSyncAt;
+        this._baseAt = this.state.lastSyncAt || Date.now();
+      }
+      const ratePerSec = (1.25 / 60) * ((this.state.networkQuality || 0) / 100);
+      const elapsedSec = this._baseAt ? Math.max(0, (Date.now() - this._baseAt) / 1000) : 0;
+      const interpolated =
+        baseTotal + (this.state.isConnected ? ratePerSec * elapsedSec : 0);
+      earningsEl.textContent = interpolated.toFixed(2);
       earningsEl.title = `${(this.state.todayPoints || 0).toFixed(2)} earned today`;
     }
 

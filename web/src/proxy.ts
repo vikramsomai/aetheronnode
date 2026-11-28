@@ -14,6 +14,11 @@ import type { NextRequest } from "next/server";
 const APP_ORIGIN = "https://app.aetheronnode.com";
 const ROOT_ORIGIN = "https://aetheronnode.com";
 
+// Paths that look like static files in /public (logo.svg, icons, fonts, etc.).
+// These are served as-is on every host and must never be rewritten to /dashboard/*.
+const STATIC_ASSET_RE =
+  /\.(?:svg|png|jpe?g|gif|webp|avif|ico|txt|xml|webmanifest|json|woff2?|ttf|eot|otf|map|mp4|webm)$/i;
+
 // Paths that pass through untouched on the app subdomain so auth, the already
 // dashboard-prefixed routes, and API calls keep working.
 const PASSTHROUGH_PREFIXES = [
@@ -38,6 +43,13 @@ export function proxy(request: NextRequest) {
   // The OAuth callback must pass through untouched on EVERY host so the ?code=...
   // query string and the PKCE cookies are never altered by a rewrite/redirect.
   if (pathname === "/auth/callback") {
+    return NextResponse.next();
+  }
+
+  // Static public assets (logo.svg, icons, fonts, manifests, etc.) must be served
+  // from /public on EVERY host. Without this, the app subdomain would rewrite
+  // /logo.svg -> /dashboard/logo.svg and 404, breaking the dashboard logo.
+  if (STATIC_ASSET_RE.test(pathname)) {
     return NextResponse.next();
   }
 

@@ -197,6 +197,12 @@ export async function POST(req: Request) {
       persisted: Boolean(result),
       node: nodePayload,
       todayPoints: result?.today_points ?? 0,
+      // Canonical top-level fields consumed by the Chrome extension background worker.
+      total_points: result?.total_points ?? nodePayload.epochEarnings ?? 0,
+      today_points: result?.today_points ?? 0,
+      uptime_seconds: result?.uptime_seconds ?? nodePayload.uptimeSeconds ?? 0,
+      network_quality: result?.network_quality ?? nodePayload.networkQuality ?? 0,
+      is_connected: result?.is_connected ?? nodePayload.isConnected ?? false,
       profile: result
         ? { totalPoints: result.profile_total_points, rankName: result.rank_name }
         : undefined,

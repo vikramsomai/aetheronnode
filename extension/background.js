@@ -61,54 +61,57 @@ const defaultState = {
   networkQuality: 0,
   uptimeSeconds: 0,
   dataProcessedMB: 0,
-  epochEarnings: 0,
+  totalPoints: 0,
   todayPoints: 0,
-  lastTickAt: 0,
+  lastSyncAt: 0,
 };
 
-// Initialize extension storage on install and start the keepalive loop.
+// Initialize ONLY missing keys on install/update. Never overwrite existing values
+// with 0 defaults — that is what previously reset points/uptime. Existing progress
+// in chrome.storage.local is always preserved.
 chrome.runtime.onInstalled.addListener(() => {
-  console.log("⚡ Aetheron Protocol Service Worker Installed (v2.1.4 Production)");
+  console.log("⚡ Aetheron Protocol Service Worker Installed (v2.1.5 Production)");
   chrome.storage.local.get(null, (existing) => {
-    chrome.storage.local.set({
-      ...defaultState,
-      ...existing,
-      isConnected: false,
-      deviceId: existing.deviceId || defaultState.deviceId,
-      nodeId: existing.nodeId || defaultState.deviceId,
-    });
+    const init = {};
+    for (const key of Object.keys(defaultState)) {
+      if (existing[key] === undefined) init[key] = defaultState[key];
+    }
+    if (!existing.deviceId) init.deviceId = generateDeviceId();
+    if (!existing.nodeId) init.nodeId = existing.deviceId || init.deviceId || generateDeviceId();
+    if (Object.keys(init).length > 0) chrome.storage.local.set(init);
   });
   ensureHeartbeatAlarm();
 });
 
-// Keepalive WITHOUT the "alarms" permission (removed to satisfy the Chrome Web
-// Store least-privilege review). A self-rescheduling setTimeout loop touches a
-// runtime API each tick so MV3 does not idle-suspend the worker while connected.
-// runHeartbeat() re-arms the next tick (with +/-5s jitter) while still connected.
-let heartbeatTimer = null;
-
-function scheduleNextHeartbeat() {
-  const jitter = Math.floor(Math.random() * (HEARTBEAT_JITTER_SEC * 2 + 1)) - HEARTBEAT_JITTER_SEC;
-  const delaySec = Math.max(30, HEARTBEAT_BASE_SEC + jitter);
-  if (heartbeatTimer) clearTimeout(heartbeatTimer);
-  heartbeatTimer = setTimeout(async () => {
-    // Touch a runtime API (no permission needed) to reset the MV3 idle timer.
-    try { chrome.runtime.getPlatformInfo(() => {}); } catch {}
-    await runHeartbeat(); // re-arms itself at the end while connected
-  }, delaySec * 1000);
-}
-
+// MV3 wake-up: a recurring chrome.alarms alarm ("aetheron-heartbeat", every 30s)
+// keeps points accruing even after the service worker is suspended by the browser.
+// The onAlarm listener is registered SYNCHRONOUSLY at the top level (required by
+// MV3 — registering it inside an async callback after the worker suspends is lost).
 function ensureHeartbeatAlarm() {
-  if (heartbeatTimer) return;
-  scheduleNextHeartbeat();
+  try {
+    chrome.alarms.create(HEARTBEAT_ALARM, { periodInMinutes: 0.5 });
+  } catch (e) {}
 }
 
 function clearHeartbeatAlarm() {
-  if (heartbeatTimer) {
-    clearTimeout(heartbeatTimer);
-    heartbeatTimer = null;
-  }
+  try {
+    chrome.alarms.clear(HEARTBEAT_ALARM);
+  } catch (e) {}
 }
+
+// Top-level alarm handler: every 30s the browser wakes the worker to run a tick.
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm && alarm.name === HEARTBEAT_ALARM) {
+    runHeartbeat();
+  }
+});
+
+// Resume heartbeats when the browser (and service worker) starts.
+chrome.runtime.onStartup.addListener(() => {
+  chrome.storage.local.get(null, (state) => {
+    if (state.isAuthenticated && state.isConnected) ensureHeartbeatAlarm();
+  });
+});
 
 // Resolve the dynamic telemetry endpoint URL
 function getTelemetryEndpoint(state) {
@@ -204,9 +207,9 @@ function sendTelemetry(state) {
     })
       .then((res) => {
         if (res.status === 401) {
-          // Token rejected: force a refresh on the next tick.
-          chrome.storage.local.set({ tokenExpiresAt: 0 });
-          scheduleRetry();
+          // Token rejected (e.g. the 1-hour JWT expired): refresh immediately and
+          // retry the SAME heartbeat so points never stop accruing.
+          forceRefreshAndRetry(s);
           return null;
         }
         if (!res.ok) {
@@ -222,18 +225,64 @@ function sendTelemetry(state) {
       })
       .then((data) => {
         if (data?.node) {
+          const serverTotal = data.total_points ?? data.node.epochEarnings ?? s.totalPoints ?? 0;
           chrome.storage.local.set({
-            epochEarnings: data.node.epochEarnings ?? s.epochEarnings,
-            todayPoints: data.todayPoints ?? s.todayPoints ?? 0,
-            uptimeSeconds: Math.max(s.uptimeSeconds || 0, data.node.uptimeSeconds || 0),
+            // Canonical authoritative totals from the server (never reset to 0).
+            totalPoints: serverTotal,
+            epochEarnings: serverTotal, // mirror for legacy readers
+            todayPoints: data.today_points ?? data.todayPoints ?? s.todayPoints ?? 0,
+            uptimeSeconds: Math.max(s.uptimeSeconds || 0, data.uptime_seconds ?? data.node.uptimeSeconds ?? 0),
             dataProcessedMB: Math.max(s.dataProcessedMB || 0, data.node.dataProcessedMB || 0),
+            networkQuality: data.network_quality ?? data.node.networkQuality ?? s.networkQuality ?? 0,
+            isConnected: data.is_connected ?? data.node.isConnected ?? s.isConnected,
             ipAddress: data.node.ipAddress ?? s.ipAddress,
             ipType: data.node.ipType ?? s.ipType,
+            lastSyncAt: Date.now(),
           });
         }
       })
       .catch(() => scheduleRetry());
   });
+}
+
+// Force a Supabase refresh_token exchange, persist the new tokens, then retry the
+// heartbeat immediately. Used when /api/node/telemetry returns 401.
+function forceRefreshAndRetry(state) {
+  const cfg = typeof AETHERON_CONFIG !== "undefined" ? AETHERON_CONFIG : null;
+  const url = cfg?.SUPABASE_URL
+    ? `${cfg.SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`
+    : null;
+  if (!url || !cfg?.SUPABASE_ANON_KEY || !state.refreshToken) {
+    chrome.storage.local.set({ tokenExpiresAt: 0 });
+    scheduleRetry();
+    return;
+  }
+
+  fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: cfg.SUPABASE_ANON_KEY },
+    body: JSON.stringify({ refresh_token: state.refreshToken }),
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (data?.access_token) {
+        const now = Date.now();
+        const updated = {
+          ...state,
+          token: data.access_token,
+          refreshToken: data.refresh_token || state.refreshToken,
+          tokenExpiresAt: data.expires_at
+            ? data.expires_at * 1000
+            : now + (data.expires_in || 3600) * 1000,
+        };
+        chrome.storage.local.set(updated);
+        sendTelemetry(updated); // retry immediately with the fresh token
+      } else {
+        chrome.storage.local.set({ tokenExpiresAt: 0 });
+        scheduleRetry();
+      }
+    })
+    .catch(() => scheduleRetry());
 }
 
 // Exponential backoff with jitter: 3s -> 6s -> 15s -> 30s (then stays at 30s).
@@ -301,8 +350,9 @@ async function probeLatency(state) {
   };
 }
 
-// One heartbeat tick: accrue real uptime from elapsed wall-clock time, run the
-// latency/stability benchmark, persist, and send. Driven by the setTimeout keepalive.
+// One heartbeat tick: accrue real uptime from elapsed wall-clock time since the
+// last sync, run the latency/stability benchmark, persist, and send. Driven by the
+// top-level chrome.alarms handler (every 30s).
 async function runHeartbeat() {
   chrome.storage.local.get(null, async (state) => {
     if (!state.isAuthenticated || !state.userId || !state.isConnected) {
@@ -310,7 +360,7 @@ async function runHeartbeat() {
     }
 
     const now = Date.now();
-    const elapsed = state.lastTickAt ? Math.max(0, Math.round((now - state.lastTickAt) / 1000)) : 0;
+    const elapsed = state.lastSyncAt ? Math.max(0, Math.round((now - state.lastSyncAt) / 1000)) : 0;
     const newUptime = (state.uptimeSeconds || 0) + elapsed;
 
     // Real measured latency + packet stability (0-100) from the allowlist probe.
@@ -323,17 +373,19 @@ async function runHeartbeat() {
     const updated = {
       ...state,
       uptimeSeconds: newUptime,
-      lastTickAt: now,
+      lastSyncAt: now,
       networkQuality: measuredQuality,
       latencyMs: probe.latencyMs,
       jitterMs: probe.jitterMs,
-      epochEarnings: Math.max(state.epochEarnings || 0, calculatedPoints),
+      // Never decrease the stored total; the server response overwrites it with the
+      // authoritative value on success.
+      totalPoints: Math.max(state.totalPoints || 0, calculatedPoints),
     };
     chrome.storage.local.set(updated);
     sendTelemetry(updated);
 
-    // Re-arm the jittered keepalive for the next tick while still connected.
-    scheduleNextHeartbeat();
+    // Keep the recurring alarm alive for the next tick while still connected.
+    ensureHeartbeatAlarm();
   });
 }
 
@@ -341,7 +393,7 @@ function startNode() {
   ensureHeartbeatAlarm();
   chrome.storage.local.get(null, (state) => {
     if (state.isAuthenticated && state.userId && state.isConnected) {
-      chrome.storage.local.set({ lastTickAt: Date.now() });
+      chrome.storage.local.set({ lastSyncAt: Date.now() });
       runHeartbeat();
     }
   });
@@ -370,7 +422,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         sendResponse({ error: "Unauthorized: Authentication required" });
         return;
       }
-      const updated = { ...state, isConnected: true, lastTickAt: Date.now() };
+      const updated = { ...state, isConnected: true, lastSyncAt: Date.now() };
       chrome.storage.local.set(updated, () => {
         sendTelemetry(updated);
         startNode();

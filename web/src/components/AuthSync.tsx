@@ -16,8 +16,10 @@ export default function AuthSync() {
         lastUidRef.current = user.id;
 
         const token = session.access_token || "";
+        const refreshToken = session.refresh_token || "";
         const payload = {
           token,
+          refreshToken,
           email: user.email,
           uid: user.id,
           referralCode: `AETH-${user.id.slice(0, 6).toUpperCase()}`,
@@ -27,12 +29,25 @@ export default function AuthSync() {
         localStorage.setItem("aetheron_auth_user", JSON.stringify(payload));
         localStorage.setItem("grass_auth_user", JSON.stringify(payload));
 
-        // Post message to extension content script
-        window.postMessage({ type: "AETHERON_AUTH_SYNC", payload }, "*");
+        // Post message to extension content script (apiBase tells the worker where
+        // to send telemetry heartbeats).
+        window.postMessage(
+          {
+            type: "AETHERON_AUTH_SYNC",
+            payload,
+            apiBase: "https://app.aetheronnode.com",
+          },
+          "*"
+        );
       } else {
+        const wasSignedIn = lastUidRef.current !== null;
         lastUidRef.current = null;
         localStorage.removeItem("aetheron_auth_user");
         localStorage.removeItem("grass_auth_user");
+        // Tell the extension to clear the stored session and stop the node.
+        if (wasSignedIn) {
+          window.postMessage({ type: "AETHERON_AUTH_LOGOUT" }, "*");
+        }
       }
     };
 

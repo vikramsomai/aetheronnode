@@ -93,22 +93,23 @@ if (externalScript) {
 console.log("  ✓ No eval/Function constructors in any extension JS (Blue Argon)");
 console.log("  ✓ No external <script> or inline event handlers in popup HTML (CSP compliant)");
 
-// MV3 keepalive: the "alarms" permission was removed for least-privilege review,
-// so background.js must keep the worker alive with a self-rescheduling setTimeout
-// loop, must NOT reference chrome.alarms, and must NOT use a setInterval ticker.
-if (/chrome\.alarms/.test(bgCode)) {
-  console.error("❌ MV3 violation: background.js still references chrome.alarms (permission removed)!");
+// MV3 wake-up: background.js must register chrome.alarms.onAlarm at the TOP LEVEL
+// and drive heartbeats from a recurring chrome.alarms alarm (reliable across MV3
+// service-worker suspension, unlike setTimeout/setInterval). The "alarms" permission
+// is verified as actively used by the Purple Potassium check below.
+if (!/chrome\.alarms\.onAlarm/.test(bgCode)) {
+  console.error("❌ MV3 violation: background.js must register chrome.alarms.onAlarm at the top level!");
   process.exit(1);
 }
-if (!/setTimeout\s*\(/.test(bgCode)) {
-  console.error("❌ MV3 violation: background.js must use a setTimeout keepalive loop!");
+if (!/chrome\.alarms\.create\s*\(/.test(bgCode)) {
+  console.error("❌ MV3 violation: background.js must create a recurring chrome.alarms heartbeat!");
   process.exit(1);
 }
 if (/setInterval\s*\(/.test(bgCode)) {
   console.error("❌ MV3 violation: setInterval found in background.js (unreliable in service workers)!");
   process.exit(1);
 }
-console.log("  ✓ MV3 keepalive via setTimeout loop (no alarms, no setInterval)");
+console.log("  ✓ MV3 keepalive via top-level chrome.alarms heartbeat (no setInterval)");
 
 // Host-permission lock: only the production portal + Supabase auth are allowed.
 // Reject localhost / vercel / staging / broad <all_urls> so the extension cannot

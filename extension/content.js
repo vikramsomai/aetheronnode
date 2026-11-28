@@ -100,10 +100,10 @@ window.addEventListener("message", (event) => {
         referralCode:
           p.referralCode ||
           `AETH-${(p.uid || p.userId || "NODE").slice(0, 6).toUpperCase()}`,
-        token: p.token || "",
+        token: p.token || p.accessToken || "",
         refreshToken: p.refreshToken || p.refresh_token || "",
         expiresAt: p.expiresAt || p.expires_at || 0,
-        portalOrigin: window.location.origin,
+        portalOrigin: event.data.apiBase || window.location.origin,
       };
 
       chrome.runtime.sendMessage(
@@ -117,21 +117,30 @@ window.addEventListener("message", (event) => {
     }
   }
 
-  // Handle explicit logout from web dashboard
-  if (event.data && event.data.type === "AETHERON_LOGOUT") {
+  // Handle explicit logout from web dashboard (AuthSync broadcasts this on SIGNED_OUT)
+  if (
+    event.data &&
+    (event.data.type === "AETHERON_LOGOUT" ||
+      event.data.type === "AETHERON_AUTH_LOGOUT")
+  ) {
     lastSyncedPayloadStr = null;
     chrome.runtime.sendMessage({ action: "logout" });
   }
 });
 
-// 3. Initial sync check on page load
-function initialSessionPush() {
-  // Ask the dashboard (AuthSync.tsx) to re-broadcast the current Supabase session
-  // immediately, so the extension links within ~1s of login even if the content
-  // script loaded before React hydrated. AuthSync replies with AETHERON_AUTH_SYNC.
+// 3. Initial sync check on page load. Ask the dashboard (AuthSync.tsx) to
+// re-broadcast the current Supabase session immediately, then retry at 1s and 3s
+// in case React hydrated after document_idle. AuthSync replies with AETHERON_AUTH_SYNC.
+function requestSync() {
   try {
-    window.postMessage({ type: "AETHERON_REQUEST_SYNC" }, "*");
+    window.postMessage({ type: "AETHERON_REQUEST_SYNC" }, window.location.origin);
   } catch (e) {}
+}
+
+function initialSessionPush() {
+  requestSync();
+  setTimeout(requestSync, 1000);
+  setTimeout(requestSync, 3000);
 
   const session = extractActivePageSession();
   if (session && session.userEmail) {

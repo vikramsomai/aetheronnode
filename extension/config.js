@@ -2,7 +2,7 @@
 
 const AETHERON_CONFIG = {
   NAME: "Aetheron Node",
-  VERSION: "2.1.4",
+  VERSION: "2.1.6",
   NETWORK: "Epoch 1 Genesis",
 
   // Production dashboard endpoint (the app lives on the `app.` subdomain;
