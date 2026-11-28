@@ -8,14 +8,15 @@ class AetheronPopup {
       userId: null,
       userEmail: null,
       referralCode: null,
-      portalOrigin: "http://localhost:3000",
+      portalOrigin: "https://app.aetheronnode.com",
       isConnected: false,
       epochEarnings: 0,
+      todayPoints: 0,
       dataProcessedMB: 0,
       uptimeSeconds: 0,
-      networkQuality: 95,
-      ipType: "residential",
-      ipAddress: "192.168.1.166",
+      networkQuality: 0,
+      ipType: null,
+      ipAddress: null,
     };
 
     this.init();
@@ -27,7 +28,7 @@ class AetheronPopup {
     }
     return typeof AETHERON_CONFIG !== "undefined"
       ? AETHERON_CONFIG.DEFAULT_PORTAL_ORIGIN
-      : "http://localhost:3000";
+      : "https://app.aetheronnode.com";
   }
 
   async init() {
@@ -226,11 +227,9 @@ class AetheronPopup {
       typeof AETHERON_CONFIG !== "undefined"
         ? AETHERON_CONFIG.SUPPORTED_PORTAL_PATTERNS
         : [
+            "https://app.aetheronnode.com/*",
             "https://*.aetheronnode.com/*",
             "https://aetheronnode.com/*",
-            "https://*.vercel.app/*",
-            "http://localhost:3000/*",
-            "http://127.0.0.1:3000/*",
           ];
 
     try {
@@ -471,22 +470,22 @@ class AetheronPopup {
   async syncStatusWithServer() {
     if (!this.state.isAuthenticated || !this.state.userId) return;
     try {
-      const endpoint = `${this.getPortalOrigin()}/api/node/status?userId=${encodeURIComponent(
-        this.state.userId
-      )}&userEmail=${encodeURIComponent(this.state.userEmail || "")}`;
-      const res = await fetch(endpoint, {
-        headers: {
-          "x-user-id": this.state.userId,
-          "x-user-email": this.state.userEmail || "",
-        },
-      });
+      const endpoint = `${this.getPortalOrigin()}/api/node/status?monthOffset=0`;
+      const headers = {};
+      if (this.state.token) headers["Authorization"] = `Bearer ${this.state.token}`;
+      const res = await fetch(endpoint, { headers });
       if (res.ok) {
         const data = await res.json();
         if (data.node) {
           const updates = {
             epochEarnings: data.node.epochEarnings ?? this.state.epochEarnings,
-            uptimeSeconds: Math.max(this.state.uptimeSeconds || 0, data.node.uptimeSeconds || 0),
-            dataProcessedMB: Math.max(this.state.dataProcessedMB || 0, data.node.dataProcessedMB || 0),
+            todayPoints: data.todayPoints ?? this.state.todayPoints,
+            uptimeSeconds: data.node.uptimeSeconds ?? this.state.uptimeSeconds,
+            dataProcessedMB: data.node.dataProcessedMB ?? this.state.dataProcessedMB,
+            networkQuality: data.node.networkQuality ?? this.state.networkQuality,
+            ipAddress: data.node.ipAddress ?? this.state.ipAddress,
+            ipType: data.node.ipType ?? this.state.ipType,
+            isConnected: data.node.isConnected ?? this.state.isConnected,
           };
           chrome.storage.local.set(updates);
           this.state = { ...this.state, ...updates };
@@ -551,11 +550,12 @@ class AetheronPopup {
 
     if (envBadge) {
       const isLocal = (this.state.portalOrigin || "").includes("localhost");
-      envBadge.textContent = isLocal ? "Aetheron Devnet (Local)" : "Aetheron Mainnet v2.0";
+      envBadge.textContent = isLocal ? "Aetheron Devnet (Local)" : "Aetheron Mainnet v2.1.4";
     }
 
     if (earningsEl) {
       earningsEl.textContent = (this.state.epochEarnings || 0).toFixed(2);
+      earningsEl.title = `${(this.state.todayPoints || 0).toFixed(2)} earned today`;
     }
 
     if (dataProcessedEl) {
@@ -566,7 +566,7 @@ class AetheronPopup {
       uptimeEl.textContent = this.formatTime(this.state.uptimeSeconds || 0);
     }
 
-    const quality = this.state.networkQuality || 95;
+    const quality = this.state.networkQuality || 0;
     if (qualityPercentageEl) qualityPercentageEl.textContent = `${quality}%`;
     if (qualityProgressEl) qualityProgressEl.style.width = `${quality}%`;
 
@@ -576,11 +576,13 @@ class AetheronPopup {
           ? "Residential IP"
           : this.state.ipType === "datacenter"
           ? "Datacenter IP"
-          : "VPN/Proxy IP";
+          : this.state.ipType === "vpn"
+          ? "VPN/Proxy IP"
+          : "Detecting...";
     }
 
     if (ipDisplay) {
-      ipDisplay.textContent = this.state.ipAddress || "192.168.1.166";
+      ipDisplay.textContent = this.state.ipAddress || "Detecting...";
     }
 
     if (this.state.isConnected) {

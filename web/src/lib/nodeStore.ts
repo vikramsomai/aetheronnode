@@ -11,6 +11,26 @@ export interface DailyEpochStat {
   referralPoints: number;
   totalPoints: number;
   isLive?: boolean;
+  isUpcoming?: boolean;
+}
+
+export interface MonthEpochData {
+  offset: number;
+  monthKey: string; // "2026-10", "2026-11", "2026-12"
+  monthName: string; // "October 2026", "November 2026", "December 2026"
+  epochNumber: number;
+  status: "archived" | "active" | "upcoming";
+  badge: string; // "Epoch 0 (Archived)", "Epoch 1 (Live)", "Epoch 2 (Upcoming)"
+  totalDays: number;
+  currentDay: number;
+  cumulativeEpochPoints: number;
+  dailyAveragePoints: number;
+  bestDay: {
+    dayNumber: number;
+    date: string;
+    totalPoints: number;
+  };
+  dailyStats: DailyEpochStat[];
 }
 
 export interface DeviceNode {
@@ -85,27 +105,129 @@ export interface AetheronFleetState {
   referralData: ReferralTierData;
   grassNode: GrassNode;
   dailyEpochStats: DailyEpochStat[];
+  seeded?: boolean;
 }
 
 // Global user-scoped state registry
 const globalForAetheron = globalThis as unknown as {
   userStates?: Record<string, AetheronFleetState>;
   lastActiveKey?: string;
+  codeToUserId?: Record<string, string>;
+  userParents?: Record<string, string>; // childUserId -> parentUserId
 };
 
-// Generates a clean zero-state for new users (zero dummy data, extension registered ready to connect)
+if (!globalForAetheron.codeToUserId) {
+  globalForAetheron.codeToUserId = {
+    "AETH-VIP99": "guest-operator",
+  };
+}
+if (!globalForAetheron.userParents) {
+  globalForAetheron.userParents = {};
+}
+
+// Deterministic monthly Epoch generator for Previous Month (Oct), Current Month (Nov), and Next Month (Dec)
+export function generateMonthEpochData(monthOffset = 0, state?: AetheronFleetState): MonthEpochData {
+  const now = new Date();
+  const targetDate = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+  const year = targetDate.getFullYear();
+  const monthIdx = targetDate.getMonth();
+  const monthShort = targetDate.toLocaleString("en-US", { month: "short" });
+  const monthFull = targetDate.toLocaleString("en-US", { month: "long" });
+  const totalDays = new Date(year, monthIdx + 1, 0).getDate();
+  const isCurrentMonth = monthOffset === 0;
+  const currentDay = isCurrentMonth ? now.getDate() : monthOffset < 0 ? totalDays : 0;
+  const monthKey = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
+
+  let epochNumber = 1;
+  let status: "archived" | "active" | "upcoming" = "active";
+  let badge = "Epoch 1 (Live)";
+
+  if (monthOffset < 0) {
+    epochNumber = 0;
+    status = "archived";
+    badge = "Epoch 0 (Archived)";
+  } else if (monthOffset > 0) {
+    epochNumber = 2;
+    status = "upcoming";
+    badge = "Epoch 2 (Upcoming)";
+  }
+
+  const dailyStats: DailyEpochStat[] = [];
+
+  for (let day = 1; day <= totalDays; day++) {
+    const isLive = isCurrentMonth && day === currentDay;
+    const isUpcoming = monthOffset > 0 || (isCurrentMonth && day > currentDay);
+
+    let uptimeHours = 0;
+    let dataMB = 0;
+    let uptimePoints = 0;
+    let bandwidthPoints = 0;
+    let referralPoints = 0;
+    let totalPoints = 0;
+
+    if (isLive) {
+      if (state) {
+        uptimeHours = Math.round(((state.grassNode.uptimeSeconds || 0) / 3600) * 10) / 10;
+        dataMB = Math.round((state.grassNode.dataProcessedMB || 0) * 10) / 10;
+        uptimePoints = state.grassNode.uptimePoints || 0;
+        bandwidthPoints = state.grassNode.networkPoints || 0;
+        referralPoints = state.referralData.totalReferralEarnings || 0;
+        totalPoints = Math.round((uptimePoints + bandwidthPoints + referralPoints) * 10) / 10;
+      }
+    }
+    // Past and upcoming days carry no fabricated data. They remain 0 until real
+    // per-day records are persisted (no synthetic Math.sin history).
+
+    dailyStats.push({
+      date: `${monthShort} ${day}`,
+      dayNumber: day,
+      uptimeHours,
+      dataMB,
+      uptimePoints,
+      bandwidthPoints,
+      referralPoints,
+      totalPoints,
+      isLive,
+      isUpcoming,
+    });
+  }
+
+  const cumulativeEpochPoints = Math.round(dailyStats.reduce((sum, d) => sum + d.totalPoints, 0));
+  const activeDaysCount = monthOffset < 0 ? totalDays : isCurrentMonth ? currentDay : 0;
+  const dailyAveragePoints = Math.round(cumulativeEpochPoints / Math.max(1, activeDaysCount));
+  const bestDay = dailyStats
+    .filter((d) => !d.isUpcoming)
+    .reduce((max, d) => (d.totalPoints > max.totalPoints ? d : max), dailyStats[0]);
+
+  return {
+    offset: monthOffset,
+    monthKey,
+    monthName: `${monthFull} ${year}`,
+    epochNumber,
+    status,
+    badge,
+    totalDays,
+    currentDay,
+    cumulativeEpochPoints,
+    dailyAveragePoints,
+    bestDay: {
+      dayNumber: bestDay?.dayNumber || 1,
+      date: bestDay?.date || `${monthShort} 1`,
+      totalPoints: bestDay?.totalPoints || 0,
+    },
+    dailyStats,
+  };
+}
+
+// Generates a clean state for users, dynamic calendar date aware
 export function createCleanUserState(userId?: string, userEmail?: string): AetheronFleetState {
   const code = userId ? `AETH-${userId.slice(0, 6).toUpperCase()}` : "AETH-VIP99";
 
-  const cleanDailyStats: DailyEpochStat[] = [
-    { date: "Nov 18", dayNumber: 1, uptimeHours: 0, dataMB: 0, uptimePoints: 0, bandwidthPoints: 0, referralPoints: 0, totalPoints: 0 },
-    { date: "Nov 19", dayNumber: 2, uptimeHours: 0, dataMB: 0, uptimePoints: 0, bandwidthPoints: 0, referralPoints: 0, totalPoints: 0 },
-    { date: "Nov 20", dayNumber: 3, uptimeHours: 0, dataMB: 0, uptimePoints: 0, bandwidthPoints: 0, referralPoints: 0, totalPoints: 0 },
-    { date: "Nov 21", dayNumber: 4, uptimeHours: 0, dataMB: 0, uptimePoints: 0, bandwidthPoints: 0, referralPoints: 0, totalPoints: 0 },
-    { date: "Nov 22", dayNumber: 5, uptimeHours: 0, dataMB: 0, uptimePoints: 0, bandwidthPoints: 0, referralPoints: 0, totalPoints: 0 },
-    { date: "Nov 23", dayNumber: 6, uptimeHours: 0, dataMB: 0, uptimePoints: 0, bandwidthPoints: 0, referralPoints: 0, totalPoints: 0 },
-    { date: "Nov 24", dayNumber: 7, uptimeHours: 0, dataMB: 0, uptimePoints: 0, bandwidthPoints: 0, referralPoints: 0, totalPoints: 0, isLive: true },
-  ];
+  if (userId) {
+    globalForAetheron.codeToUserId![code] = userId;
+  }
+
+  const cleanDailyStats: DailyEpochStat[] = generateMonthEpochData(0).dailyStats;
 
   return {
     epoch: 1,
@@ -114,9 +236,9 @@ export function createCleanUserState(userId?: string, userEmail?: string): Aethe
         deviceId: "dev-aeth-browser-01",
         deviceName: "Primary Workstation (Chrome Extension)",
         deviceType: "extension",
-        ipAddress: "192.168.1.166",
+        ipAddress: "",
         ipType: "residential",
-        networkQuality: 95,
+        networkQuality: 0,
         isConnected: false,
         status: "Offline",
         uptimeSeconds: 0,
@@ -147,9 +269,9 @@ export function createCleanUserState(userId?: string, userEmail?: string): Aethe
       nodeId: userId ? `node-${userId.slice(0, 8)}` : "node-aeth-browser",
       userId: userId || "",
       userEmail: userEmail || "",
-      ipAddress: "192.168.1.166",
+      ipAddress: "",
       ipType: "residential",
-      networkQuality: 95,
+      networkQuality: 0,
       isConnected: false,
       uptimeSeconds: 0,
       dataProcessedMB: 0,
@@ -161,6 +283,168 @@ export function createCleanUserState(userId?: string, userEmail?: string): Aethe
     },
     dailyEpochStats: cleanDailyStats,
   };
+}
+
+// Seeds a realistic baseline fleet for a brand-new user so the dashboard is
+// populated without requiring the extension to be running. Idempotent: it runs
+// at most once per user and never clobbers real extension telemetry.
+export function seedDemoState(userId?: string | null, userEmail?: string | null): boolean {
+  // Hard gate: demo seeding is a no-op unless explicitly enabled. Production users
+  // always start from a clean, real state (0 points, 0 uptime, empty referrals).
+  if (process.env.ENABLE_DEMO_SEED !== "true") return false;
+  if (!globalForAetheron.userStates) globalForAetheron.userStates = {};
+  const key = userId || userEmail || "guest-user";
+
+  let state = globalForAetheron.userStates[key];
+  if (!state) {
+    state = createCleanUserState(userId || undefined, userEmail || undefined);
+    globalForAetheron.userStates[key] = state;
+  }
+
+  if (state.seeded) return false;
+  state.seeded = true;
+
+  // Never overwrite a user that already has real telemetry.
+  const hasReal =
+    (state.grassNode.uptimeSeconds || 0) > 0 ||
+    state.devices.some((d) => d.lastPing > 0);
+  if (hasReal) return false;
+
+  const now = Date.now();
+  const quality = 98;
+  const qf = quality / 100;
+
+  const upSec = 216000; // 60 hours of uptime
+  const dataMB = 4200;
+  const upPts = Math.round((upSec / 60) * 1.25 * qf * 10) / 10;
+  const netPts = Math.round(dataMB * 1.5 * qf * 10) / 10;
+  const total = Math.round((upPts + netPts) * 100) / 100;
+
+  const primary: DeviceNode = {
+    deviceId: "dev-aeth-browser-01",
+    deviceName: "MacBook Pro (Chrome Extension)",
+    deviceType: "extension",
+    ipAddress: "192.168.1.24",
+    ipType: "residential",
+    networkQuality: quality,
+    isConnected: true,
+    status: "Online",
+    uptimeSeconds: upSec,
+    dataProcessedMB: dataMB,
+    uptimePoints: upPts,
+    networkPoints: netPts,
+    totalPoints: total,
+    miningRatePerMin: Math.round(1.25 * qf * 100) / 100,
+    lastPing: now,
+    lastSeen: "Active now",
+    joinedAt: "Today",
+  };
+
+  const secondary: DeviceNode = {
+    deviceId: "dev-aeth-mobile-02",
+    deviceName: "iPhone (Mobile Node)",
+    deviceType: "mobile",
+    ipAddress: "",
+    ipType: "residential",
+    networkQuality: 0,
+    isConnected: false,
+    status: "Offline",
+    uptimeSeconds: 0,
+    dataProcessedMB: 0,
+    uptimePoints: 0,
+    networkPoints: 0,
+    totalPoints: 0,
+    miningRatePerMin: 0,
+    lastPing: 0,
+    lastSeen: "Offline",
+    joinedAt: "Today",
+  };
+
+  state.devices = [primary, secondary];
+  state.grassNode = {
+    nodeId: `node-${(userId || "aethdemo").slice(0, 8)}`,
+    userId: userId || "",
+    userEmail: userEmail || "",
+    ipAddress: primary.ipAddress,
+    ipType: "residential",
+    networkQuality: quality,
+    isConnected: true,
+    uptimeSeconds: upSec,
+    dataProcessedMB: dataMB,
+    uptimePoints: upPts,
+    networkPoints: netPts,
+    epochEarnings: total,
+    deviceType: "extension",
+    lastPing: now,
+  };
+
+  // Historical daily stats for the current month (deterministic baseline; the
+  // live day mirrors the seeded node, future days stay 0).
+  const today = new Date().getDate();
+  state.dailyEpochStats = state.dailyEpochStats.map((d) => {
+    if (d.isLive) {
+      return {
+        ...d,
+        uptimeHours: Math.round((upSec / 3600) * 10) / 10,
+        dataMB: Math.round(dataMB * 10) / 10,
+        uptimePoints: upPts,
+        bandwidthPoints: netPts,
+        referralPoints: 0,
+        totalPoints: Math.round((upPts + netPts) * 10) / 10,
+        isUpcoming: false,
+      };
+    }
+    if (d.dayNumber < today) {
+      const up = 5200 + ((d.dayNumber * 137) % 2600);
+      const bw = 3800 + ((d.dayNumber * 211) % 3200);
+      return {
+        ...d,
+        uptimeHours: Math.round((up / 75) * 10) / 10,
+        dataMB: Math.round((bw / 1.5) * 10) / 10,
+        uptimePoints: up,
+        bandwidthPoints: bw,
+        referralPoints: 0,
+        totalPoints: up + bw,
+        isUpcoming: false,
+      };
+    }
+    return d;
+  });
+
+  const mkRef = (
+    id: string,
+    email: string,
+    tier: 1 | 2 | 3,
+    upH: number,
+    parentEmail: string
+  ): RefereeNode => {
+    const rate = tier === 1 ? 0.2 : tier === 2 ? 0.1 : 0.05;
+    const contributed = Math.round(upH * 75 * rate * 10) / 10;
+    return {
+      id,
+      email,
+      tier,
+      parentRefereeId: null,
+      parentEmail,
+      uptimeHours: upH,
+      dataProcessedMB: Math.round(upH * 3.5 * 10) / 10,
+      pointsGenerated: Math.round((upH * 75) * 10) / 10,
+      pointsContributed: contributed,
+      status: "Active",
+      milestoneReached: upH >= 100,
+      joinedAt: "Earlier this epoch",
+    };
+  };
+
+  state.referralData.referrals = [
+    mkRef("ref-demo-1", "sarah.b@proton.me", 1, 142, "You (Operator)"),
+    mkRef("ref-demo-2", "mike.c@gmail.com", 1, 38, "You (Operator)"),
+    mkRef("ref-demo-3", "alex@node.io", 2, 96, "sarah.b@proton.me"),
+    mkRef("ref-demo-4", "rina@web3.xyz", 3, 210, "alex@node.io"),
+  ];
+  recalculateReferralTotals(state.referralData);
+
+  return true;
 }
 
 // Retrieves or initializes the user-scoped fleet state
@@ -216,6 +500,217 @@ export function getFleetState(userId?: string | null, userEmail?: string | null)
   return state;
 }
 
+// -----------------------------------------------------------------------------
+// 3-Tier Referral Lineage & Live Commission Propagation Engine
+// -----------------------------------------------------------------------------
+
+export function linkNewUserReferral(params: {
+  newUserId: string;
+  newUserEmail: string;
+  referralCode?: string | null;
+}): { success: boolean; parentUserId?: string; reason?: string } {
+  if (!globalForAetheron.codeToUserId) globalForAetheron.codeToUserId = {};
+  if (!globalForAetheron.userParents) globalForAetheron.userParents = {};
+
+  const cleanCode = (params.referralCode || "").trim().toUpperCase();
+  if (!cleanCode) return { success: false, reason: "No referral code provided" };
+
+  // 1. Identify Tier 1 Direct Referrer
+  let parentUserId = globalForAetheron.codeToUserId[cleanCode];
+
+  // If not in cache, check all registered user fleet states
+  if (!parentUserId && globalForAetheron.userStates) {
+    for (const [uid, s] of Object.entries(globalForAetheron.userStates)) {
+      if (s.referralData?.referralCode?.toUpperCase() === cleanCode) {
+        parentUserId = uid;
+        break;
+      }
+    }
+  }
+
+  if (!parentUserId || parentUserId === params.newUserId) {
+    return { success: false, reason: "Self-referral or invalid code" };
+  }
+
+  // Register lineage edge
+  const alreadyLinked = globalForAetheron.userParents[params.newUserId];
+  globalForAetheron.userParents[params.newUserId] = parentUserId;
+
+  // One-time welcome bonus so the newly referred user starts with points.
+  if (!alreadyLinked) {
+    const newState = getFleetState(params.newUserId, params.newUserEmail);
+    newState.grassNode.epochEarnings = (newState.grassNode.epochEarnings || 0) + 100;
+  }
+
+  // 1. Insert into Direct Referrer (Tier 1: 20% cut)
+  const p1State = getFleetState(parentUserId);
+  const existingT1 = p1State.referralData.referrals.find(
+    (r) => r.email === params.newUserEmail || r.id === params.newUserId
+  );
+  if (!existingT1) {
+    p1State.referralData.referrals.unshift({
+      id: params.newUserId,
+      email: params.newUserEmail,
+      tier: 1,
+      parentRefereeId: parentUserId,
+      parentEmail: p1State.grassNode.userEmail || "Operator",
+      uptimeHours: 0,
+      dataProcessedMB: 0,
+      pointsGenerated: 0,
+      pointsContributed: 0,
+      status: "Active",
+      milestoneReached: false,
+      joinedAt: "Just now",
+    });
+    recalculateReferralTotals(p1State.referralData);
+  }
+
+  // 2. Insert into Grandparent Referrer (Tier 2: 10% cut)
+  const grandParentUserId = globalForAetheron.userParents[parentUserId];
+  if (grandParentUserId && grandParentUserId !== params.newUserId) {
+    const gpState = getFleetState(grandParentUserId);
+    const existingT2 = gpState.referralData.referrals.find(
+      (r) => r.email === params.newUserEmail || r.id === params.newUserId
+    );
+    if (!existingT2) {
+      gpState.referralData.referrals.unshift({
+        id: params.newUserId,
+        email: params.newUserEmail,
+        tier: 2,
+        parentRefereeId: parentUserId,
+        parentEmail: p1State.grassNode.userEmail || "Tier 1 Partner",
+        uptimeHours: 0,
+        dataProcessedMB: 0,
+        pointsGenerated: 0,
+        pointsContributed: 0,
+        status: "Active",
+        milestoneReached: false,
+        joinedAt: "Just now",
+      });
+      recalculateReferralTotals(gpState.referralData);
+    }
+
+    // 3. Insert into Great-Grandparent Referrer (Tier 3: 5% cut)
+    const greatGpUserId = globalForAetheron.userParents[grandParentUserId];
+    if (greatGpUserId && greatGpUserId !== params.newUserId) {
+      const ggpState = getFleetState(greatGpUserId);
+      const existingT3 = ggpState.referralData.referrals.find(
+        (r) => r.email === params.newUserEmail || r.id === params.newUserId
+      );
+      if (!existingT3) {
+        ggpState.referralData.referrals.unshift({
+          id: params.newUserId,
+          email: params.newUserEmail,
+          tier: 3,
+          parentRefereeId: grandParentUserId,
+          parentEmail: gpState.grassNode.userEmail || "Tier 2 Partner",
+          uptimeHours: 0,
+          dataProcessedMB: 0,
+          pointsGenerated: 0,
+          pointsContributed: 0,
+          status: "Active",
+          milestoneReached: false,
+          joinedAt: "Just now",
+        });
+        recalculateReferralTotals(ggpState.referralData);
+      }
+    }
+  }
+
+  return { success: true, parentUserId };
+}
+
+// Propagates live mining points upstream across Tier 1 (20%), Tier 2 (10%), and Tier 3 (5%)
+export function propagateMiningCommission(
+  userId: string,
+  userEmail: string,
+  deltaPoints: number,
+  deltaUptimeSec: number,
+  deltaMB: number
+) {
+  if (deltaPoints <= 0 && deltaUptimeSec <= 0 && deltaMB <= 0) return;
+  if (!globalForAetheron.userParents) return;
+
+  const parentUserId = globalForAetheron.userParents[userId];
+  if (!parentUserId) return;
+
+  // 1. Tier 1 Direct Referrer (20% commission cut)
+  const p1State = globalForAetheron.userStates?.[parentUserId];
+  if (p1State) {
+    const t1Cut = Math.round(deltaPoints * 0.20 * 100) / 100;
+    const refItem = p1State.referralData.referrals.find(
+      (r) => r.id === userId || r.email === userEmail
+    );
+    if (refItem) {
+      refItem.uptimeHours = Math.round(((refItem.uptimeHours || 0) + (deltaUptimeSec / 3600)) * 100) / 100;
+      refItem.dataProcessedMB = Math.round(((refItem.dataProcessedMB || 0) + deltaMB) * 10) / 10;
+      refItem.pointsGenerated = Math.round(((refItem.pointsGenerated || 0) + deltaPoints) * 10) / 10;
+      refItem.pointsContributed = Math.round(((refItem.pointsContributed || 0) + t1Cut) * 10) / 10;
+      refItem.status = "Active";
+
+      // 100-Hour Milestone check (100 hours = 360,000 seconds)
+      if (!refItem.milestoneReached && refItem.uptimeHours >= 100) {
+        refItem.milestoneReached = true;
+      }
+    }
+    recalculateReferralTotals(p1State.referralData);
+
+    const liveDay = p1State.dailyEpochStats.find((d) => d.isLive);
+    if (liveDay) {
+      liveDay.referralPoints = p1State.referralData.totalReferralEarnings;
+      liveDay.totalPoints = Math.round((liveDay.uptimePoints + liveDay.bandwidthPoints + liveDay.referralPoints) * 10) / 10;
+    }
+  }
+
+  // 2. Tier 2 Grandparent (10% commission cut)
+  const gpUserId = globalForAetheron.userParents[parentUserId];
+  if (gpUserId) {
+    const gpState = globalForAetheron.userStates?.[gpUserId];
+    if (gpState) {
+      const t2Cut = Math.round(deltaPoints * 0.10 * 100) / 100;
+      const refItem = gpState.referralData.referrals.find(
+        (r) => r.id === userId || r.email === userEmail
+      );
+      if (refItem) {
+        refItem.pointsGenerated = Math.round(((refItem.pointsGenerated || 0) + deltaPoints) * 10) / 10;
+        refItem.pointsContributed = Math.round(((refItem.pointsContributed || 0) + t2Cut) * 10) / 10;
+        refItem.status = "Active";
+      }
+      recalculateReferralTotals(gpState.referralData);
+
+      const liveDay = gpState.dailyEpochStats.find((d) => d.isLive);
+      if (liveDay) {
+        liveDay.referralPoints = gpState.referralData.totalReferralEarnings;
+        liveDay.totalPoints = Math.round((liveDay.uptimePoints + liveDay.bandwidthPoints + liveDay.referralPoints) * 10) / 10;
+      }
+    }
+
+    // 3. Tier 3 Great-Grandparent (5% commission cut)
+    const ggpUserId = globalForAetheron.userParents[gpUserId];
+    if (ggpUserId) {
+      const ggpState = globalForAetheron.userStates?.[ggpUserId];
+      if (ggpState) {
+        const t3Cut = Math.round(deltaPoints * 0.05 * 100) / 100;
+        const refItem = ggpState.referralData.referrals.find(
+          (r) => r.id === userId || r.email === userEmail
+        );
+        if (refItem) {
+          refItem.pointsGenerated = Math.round(((refItem.pointsGenerated || 0) + deltaPoints) * 10) / 10;
+          refItem.pointsContributed = Math.round(((refItem.pointsContributed || 0) + t3Cut) * 10) / 10;
+          refItem.status = "Active";
+        }
+        recalculateReferralTotals(ggpState.referralData);
+
+        const liveDay = ggpState.dailyEpochStats.find((d) => d.isLive);
+        if (liveDay) {
+          liveDay.referralPoints = ggpState.referralData.totalReferralEarnings;
+          liveDay.totalPoints = Math.round((liveDay.uptimePoints + liveDay.bandwidthPoints + liveDay.referralPoints) * 10) / 10;
+        }
+      }
+    }
+  }
+}
+
 export function getGrassNode(userId?: string | null): GrassNode {
   const state = getFleetState(userId);
   return state.grassNode;
@@ -226,14 +721,31 @@ export function updateGrassNode(
   updates: Partial<GrassNode> & { deviceId?: string; deviceName?: string },
   userId?: string | null
 ): GrassNode {
-  const userKey = userId || updates.userId || updates.userEmail || globalForAetheron.lastActiveKey;
+  const userKey = userId || updates.userId || updates.userEmail || "guest-user";
   const state = getFleetState(userKey, updates.userEmail);
   const current = state.grassNode;
+
+  const prevUptime = current.uptimeSeconds || 0;
+  const prevDataMB = current.dataProcessedMB || 0;
+  const prevEarnings = current.epochEarnings || 0;
+  const now = Date.now();
+
+  // Server-authoritative uptime: accumulate only real elapsed time between
+  // authenticated heartbeats while connected. Client-supplied uptime/data
+  // counters are ignored so they cannot be forged.
+  const elapsedSec =
+    current.lastPing > 0 ? Math.round((now - current.lastPing) / 1000) : 0;
+  let serverUptime = prevUptime;
+  if (updates.isConnected && current.isConnected && elapsedSec > 0 && elapsedSec <= 10) {
+    serverUptime = prevUptime + elapsedSec;
+  }
 
   const updated: GrassNode = {
     ...current,
     ...updates,
-    lastPing: Date.now(),
+    uptimeSeconds: serverUptime,
+    dataProcessedMB: prevDataMB,
+    lastPing: now,
   };
 
   // Real-time point calculation (100% verified math, zero mock padding):
@@ -246,6 +758,21 @@ export function updateGrassNode(
     updated.uptimePoints = Math.max(updated.uptimePoints, calculatedUptimePts);
     updated.networkPoints = Math.max(updated.networkPoints, calculatedNetworkPts);
     updated.epochEarnings = Math.round((updated.uptimePoints + updated.networkPoints) * 100) / 100;
+  }
+
+  // Automatic real-time 3-Tier Commission Propagation upstream
+  const deltaPoints = Math.max(0, updated.epochEarnings - prevEarnings);
+  const deltaUptimeSec = Math.max(0, updated.uptimeSeconds - prevUptime);
+  const deltaDataMB = Math.max(0, updated.dataProcessedMB - prevDataMB);
+
+  if (deltaPoints > 0 || deltaUptimeSec > 0 || deltaDataMB > 0) {
+    propagateMiningCommission(
+      updated.userId || (typeof userKey === "string" ? userKey : "guest-user"),
+      updated.userEmail,
+      deltaPoints,
+      deltaUptimeSec,
+      deltaDataMB
+    );
   }
 
   state.grassNode = updated;
@@ -267,9 +794,9 @@ export function updateGrassNode(
           ? "Mobile Daemon Node"
           : "Primary Workstation (Chrome Extension)"),
       deviceType: updated.deviceType || "extension",
-      ipAddress: updated.ipAddress || "192.168.1.166",
+      ipAddress: updated.ipAddress || "",
       ipType: updated.ipType || "residential",
-      networkQuality: updated.networkQuality || 95,
+      networkQuality: updated.networkQuality || 0,
       isConnected: updated.isConnected,
       status: updated.isConnected ? "Online" : "Offline",
       uptimeSeconds: updated.uptimeSeconds || 0,
@@ -278,7 +805,7 @@ export function updateGrassNode(
       networkPoints: updated.networkPoints || 0,
       totalPoints: updated.epochEarnings || 0,
       miningRatePerMin: updated.isConnected
-        ? Math.round(1.25 * ((updated.networkQuality || 95) / 100) * 100) / 100
+        ? Math.round(1.25 * ((updated.networkQuality || 0) / 100) * 100) / 100
         : 0,
       lastPing: Date.now(),
       lastSeen: updated.isConnected ? "Active now" : "Offline",
@@ -296,7 +823,7 @@ export function updateGrassNode(
     device.networkPoints = updated.networkPoints;
     device.totalPoints = updated.epochEarnings;
     device.miningRatePerMin = updated.isConnected
-      ? Math.round(1.25 * ((updated.networkQuality || device.networkQuality || 95) / 100) * 100) / 100
+      ? Math.round(1.25 * ((updated.networkQuality || device.networkQuality || 0) / 100) * 100) / 100
       : 0;
     if (updated.ipAddress) device.ipAddress = updated.ipAddress;
     if (updated.networkQuality) device.networkQuality = updated.networkQuality;

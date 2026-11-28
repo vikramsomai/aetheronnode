@@ -7,23 +7,23 @@ const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://aetheronnode.com"),
-  title: "Aetheron Protocol — The Decentralized AI Bandwidth Network",
+  title: "Aetheron Node — Epoch 1 Web Reliability Protocol",
   description:
-    "Monetize your unused residential internet bandwidth for frontier AI models. Earn Aether Points, verify on Solana, and participate in Epoch 1 (Genesis).",
+    "Run the Aetheron Node to benchmark public-endpoint latency and residential network uptime, and accrue Epoch 1 pioneer points. No proxy routing and no browsing data accessed.",
   keywords: [
     "Aetheron",
     "DePIN",
-    "AI bandwidth",
+    "web reliability",
+    "uptime monitoring",
+    "latency",
     "Epoch 1",
-    "Solana",
-    "residential proxy",
-    "tokenized internet",
+    "residential telemetry",
   ],
   authors: [{ name: "Aetheron Protocol Foundation" }],
   openGraph: {
-    title: "Aetheron Protocol — Decentralized AI Bandwidth Network",
+    title: "Aetheron Node — Epoch 1 Web Reliability Protocol",
     description:
-      "Share residential bandwidth with AI developers, earn verifiable cryptographic points, and participate in Epoch 1 Genesis rewards.",
+      "Benchmark public-endpoint latency and residential uptime to earn Epoch 1 pioneer points. No proxy routing, no browsing data accessed.",
     url: "https://aetheronnode.com",
     siteName: "Aetheron Protocol",
     locale: "en_US",
@@ -31,12 +31,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Aetheron Protocol — Decentralized AI Bandwidth Network",
+    title: "Aetheron Node — Epoch 1 Web Reliability Protocol",
     description:
-      "Monetize unused residential bandwidth. Epoch 1 Genesis is live with 3-tier recursive referral cascades.",
-  },
-  icons: {
-    icon: "/aetheron-logo.png",
+      "Connect a node, benchmark public-endpoint latency, and earn Epoch 1 rewards. No proxy routing, no browsing data accessed.",
   },
   robots: {
     index: true,

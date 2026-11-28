@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Download, CheckCircle2, Activity, Wifi, Gift, ShieldAlert, Cpu } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { authedFetch } from "@/lib/clientFetch";
 
 interface HistoryRecord {
   id: string;
@@ -31,11 +32,9 @@ export default function HistoryPage() {
           return;
         }
 
-        const params = `?userId=${user.id}&userEmail=${encodeURIComponent(user.email || "")}`;
-
         const [statusRes, refRes] = await Promise.all([
-          fetch(`/api/node/status${params}`).catch(() => null),
-          fetch(`/api/referrals${params}`).catch(() => null),
+          authedFetch(`/api/node/status`).catch(() => null),
+          authedFetch(`/api/referrals`).catch(() => null),
         ]);
 
         const statusData = statusRes && statusRes.ok ? await statusRes.json() : null;

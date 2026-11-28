@@ -22,6 +22,8 @@ function extractActivePageSession() {
             parsed.referralCode ||
             `AETH-${(parsed.uid || parsed.userId || "NODE").slice(0, 6).toUpperCase()}`,
           token: parsed.token || "",
+          refreshToken: parsed.refreshToken || "",
+          expiresAt: parsed.expiresAt || 0,
           portalOrigin: currentOrigin,
         };
       }
@@ -40,6 +42,8 @@ function extractActivePageSession() {
             userEmail: user.email,
             referralCode: `AETH-${(user.id || "NODE").slice(0, 6).toUpperCase()}`,
             token: token || "",
+            refreshToken: item.refresh_token || "",
+            expiresAt: item.expires_at || 0,
             portalOrigin: currentOrigin,
           };
         }
@@ -67,6 +71,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 });
 
+let lastSyncedPayloadStr = null;
+
 // 2. Listen for window broadcast events dispatched from the Web Dashboard
 window.addEventListener("message", (event) => {
   if (event.source !== window) return;
@@ -79,6 +85,15 @@ window.addEventListener("message", (event) => {
   ) {
     const p = event.data.payload;
     if (p && (p.email || p.userEmail)) {
+      const payloadKey = `${p.uid || p.userId}_${p.email || p.userEmail}`;
+      if (
+        payloadKey === lastSyncedPayloadStr &&
+        event.data.type !== "AETHERON_MANUAL_PUSH_SYNC"
+      ) {
+        return;
+      }
+      lastSyncedPayloadStr = payloadKey;
+
       const payload = {
         userId: p.uid || p.userId || "",
         userEmail: p.email || p.userEmail,
@@ -86,6 +101,8 @@ window.addEventListener("message", (event) => {
           p.referralCode ||
           `AETH-${(p.uid || p.userId || "NODE").slice(0, 6).toUpperCase()}`,
         token: p.token || "",
+        refreshToken: p.refreshToken || p.refresh_token || "",
+        expiresAt: p.expiresAt || p.expires_at || 0,
         portalOrigin: window.location.origin,
       };
 
@@ -102,12 +119,20 @@ window.addEventListener("message", (event) => {
 
   // Handle explicit logout from web dashboard
   if (event.data && event.data.type === "AETHERON_LOGOUT") {
+    lastSyncedPayloadStr = null;
     chrome.runtime.sendMessage({ action: "logout" });
   }
 });
 
 // 3. Initial sync check on page load
 function initialSessionPush() {
+  // Ask the dashboard (AuthSync.tsx) to re-broadcast the current Supabase session
+  // immediately, so the extension links within ~1s of login even if the content
+  // script loaded before React hydrated. AuthSync replies with AETHERON_AUTH_SYNC.
+  try {
+    window.postMessage({ type: "AETHERON_REQUEST_SYNC" }, "*");
+  } catch (e) {}
+
   const session = extractActivePageSession();
   if (session && session.userEmail) {
     chrome.runtime.sendMessage({ action: "auth_sync", payload: session }, () => {

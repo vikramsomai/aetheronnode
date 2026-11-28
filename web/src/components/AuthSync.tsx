@@ -1,13 +1,20 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 
 export default function AuthSync() {
+  const lastUidRef = useRef<string | null>(null);
+
   useEffect(() => {
     const broadcastSession = (session: any) => {
       const user = session?.user;
       if (user) {
+        if (lastUidRef.current === user.id) {
+          return;
+        }
+        lastUidRef.current = user.id;
+
         const token = session.access_token || "";
         const payload = {
           token,
@@ -20,21 +27,10 @@ export default function AuthSync() {
         localStorage.setItem("aetheron_auth_user", JSON.stringify(payload));
         localStorage.setItem("grass_auth_user", JSON.stringify(payload));
 
-        // Post message to any extension content scripts listening on this window
+        // Post message to extension content script
         window.postMessage({ type: "AETHERON_AUTH_SYNC", payload }, "*");
-        window.postMessage({ type: "GRASS_AUTH_SYNC", payload }, "*");
-        window.postMessage({ type: "LAMABON_AUTH_SYNC", payload }, "*");
-
-        // Notify local node telemetry endpoint about current active user
-        fetch("/api/node/telemetry", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            userId: user.id,
-            userEmail: user.email,
-          }),
-        }).catch(() => {});
       } else {
+        lastUidRef.current = null;
         localStorage.removeItem("aetheron_auth_user");
         localStorage.removeItem("grass_auth_user");
       }
@@ -61,7 +57,10 @@ export default function AuthSync() {
           event.data.type === "LAMABON_REQUEST_SYNC")
       ) {
         supabase.auth.getSession().then(({ data: { session } }) => {
-          broadcastSession(session);
+          if (session?.user) {
+            lastUidRef.current = null;
+            broadcastSession(session);
+          }
         });
       }
     };

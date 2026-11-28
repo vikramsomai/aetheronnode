@@ -1,49 +1,129 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
-import { 
-  Network, 
-  ShieldCheck, 
-  ArrowRight, 
-  Download, 
-  Wifi, 
-  CheckCircle2, 
-  XCircle,
-  Users, 
-  Sparkles,
-  Wallet,
-  Globe2,
+import { motion, useInView, animate } from "framer-motion";
+import { dashboardHref } from "@/lib/appUrl";
+import {
+  ArrowRight,
+  Wifi,
+  CheckCircle2,
   Lock,
-  ChevronRight,
-  Sliders,
-  ExternalLink
+  XCircle,
+  Download,
+  Radio,
+  Coins,
+  ShieldCheck,
+  Gauge,
+  Smartphone,
+  Monitor,
+  Puzzle,
+  ChevronDown,
+  type LucideIcon,
 } from "lucide-react";
 
-export default function LandingPage() {
-  const [nodeConnected, setNodeConnected] = useState(false);
-  const [livePoints, setLivePoints] = useState(0);
-  const [uptimeSec, setUptimeSec] = useState(0);
-  const [refCount, setRefCount] = useState(10);
-  const [realIp, setRealIp] = useState("192.168.1.166");
+/* Animated number that counts up the first time it scrolls into view. */
+function CountUp({
+  to,
+  decimals = 0,
+  suffix = "",
+}: {
+  to: number;
+  decimals?: number;
+  suffix?: string;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const inView = useInView(ref, { once: true, margin: "-80px" });
+  const [val, setVal] = useState(0);
 
-  // Sync with live node API on mount
   useEffect(() => {
-    fetch("/api/node/status")
+    if (!inView) return;
+    const controls = animate(0, to, {
+      duration: 1.6,
+      ease: [0.23, 1, 0.32, 1],
+      onUpdate: (v) => setVal(v),
+    });
+    return () => controls.stop();
+  }, [inView, to]);
+
+  return (
+    <span ref={ref} className="tabular-figures">
+      {val.toFixed(decimals)}
+      {suffix}
+    </span>
+  );
+}
+
+const RANKS: { name: string; pts: string; perk: string }[] = [
+  { name: "Iron", pts: "0", perk: "Standard 1.0× accumulation" },
+  { name: "Bronze", pts: "5,000", perk: "Priority pool access" },
+  { name: "Silver", pts: "25,000", perk: "Tier 1 multiplier boost" },
+  { name: "Gold", pts: "100,000", perk: "Early airdrop snapshot" },
+  { name: "Platinum", pts: "250,000", perk: "VIP priority pool" },
+  { name: "Diamond", pts: "500,000", perk: "Epoch governance voting" },
+  { name: "Titan", pts: "5,000,000", perk: "Foundation advisory seat" },
+];
+
+const STEPS: { icon: LucideIcon; title: string; body: string }[] = [
+  {
+    icon: Puzzle,
+    title: "Install the node",
+    body: "Add the Aetheron extension to Chrome. Your residential IP is classified and quality-scored in seconds.",
+  },
+  {
+    icon: Radio,
+    title: "Uptime gets measured",
+    body: "The node periodically pings a small, fixed allowlist of public endpoints to measure latency and stability. No traffic is proxied or routed.",
+  },
+  {
+    icon: Coins,
+    title: "Points accrue every minute",
+    body: "Verified uptime earns protocol points around the clock. Referrals cascade 20 / 10 / 5% across three tiers.",
+  },
+];
+
+const FAQS: { q: string; a: string }[] = [
+  {
+    q: "Does Aetheron ever see my browsing data?",
+    a: "No. The node only measures uptime and pings a fixed allowlist of public endpoints for latency and stability. It never proxies or routes your traffic, and your history, tabs, cookies, passwords and local files are never inspected.",
+  },
+  {
+    q: "Which connections actually earn points?",
+    a: "Residential IPs with a network quality score of 75% or higher. Datacenter, VPN and proxy routes are detected and have point accumulation suppressed to protect the network from anti-bot bans.",
+  },
+  {
+    q: "How do the three referral tiers work?",
+    a: "You earn 20% of direct invites' node points, 10% of their sub-network, and 5% of the extended third tier. Commissions are non-dilutive — they never reduce what your referees earn.",
+  },
+  {
+    q: "When do points convert to tokens?",
+    a: "Epochs are 30-day accounting periods. Points accrued during Epoch 1 feed the Genesis snapshot. Aether Points are testnet/loyalty points with no guaranteed cash or token value.",
+  },
+];
+
+export default function LandingPage() {
+  // The right-column card is a self-contained interactive SIMULATION of a running
+  // node (not the visitor's real telemetry). It starts in an active state so the
+  // product is immediately legible, and the point counter increments live.
+  const [nodeConnected, setNodeConnected] = useState(true);
+  const [livePoints, setLivePoints] = useState(1284.5);
+  const [uptimeSec, setUptimeSec] = useState(3725);
+  const [refCount, setRefCount] = useState(10);
+  const [realIp] = useState("103.xx.xx.42");
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [netStats, setNetStats] = useState<{ operators: number; onlineNodes: number } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/network/stats")
       .then((res) => res.json())
       .then((data) => {
-        if (data.node) {
-          setNodeConnected(data.node.isConnected);
-          setLivePoints(data.node.epochEarnings || 0);
-          setUptimeSec(data.node.uptimeSeconds || 0);
-          setRealIp(data.node.ipAddress || "192.168.1.166");
+        if (data?.stats) {
+          setNetStats({ operators: data.stats.operators || 0, onlineNodes: data.stats.onlineNodes || 0 });
         }
       })
       .catch(() => {});
   }, []);
 
-  // Real-time ticker when node is connected
   useEffect(() => {
     if (!nodeConnected) return;
     const interval = setInterval(() => {
@@ -56,267 +136,395 @@ export default function LandingPage() {
   const formatUptime = (sec: number) => {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
-    return `0:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+    return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
   };
 
-  // Referral Calculator logic
   const calculatedTier1 = refCount * 450;
   const calculatedTier2 = Math.round(refCount * 2.5 * 220);
   const calculatedTier3 = Math.round(refCount * 5 * 110);
-  const totalCalculated = Math.round(calculatedTier1 * 0.2 + calculatedTier2 * 0.1 + calculatedTier3 * 0.05);
+  const totalCalculated = Math.round(
+    calculatedTier1 * 0.2 + calculatedTier2 * 0.1 + calculatedTier3 * 0.05
+  );
 
   return (
-    <div className="min-h-screen bg-[#090c0a] text-[#f5fbf7] selection:bg-[#26c764]/25 selection:text-[#26c764] overflow-x-hidden">
-      {/* Top Protocol Status Bar */}
-      <div className="bg-[#111613] border-b border-white/[0.08] text-xs py-2 px-4 text-center flex items-center justify-center gap-2 font-medium">
-        <span className="w-2 h-2 rounded-full bg-[#26c764] animate-pulse" />
-        <span className="text-[#849389]">Epoch 1 Genesis Live • 2.4M+ Verified Nodes Across 190 Countries</span>
-        <span className="text-white/[0.2]">|</span>
-        <Link href="/dashboard/rewards" className="text-[#26c764] hover:underline font-semibold flex items-center gap-1">
-          3-Tier Referrals Active (20% / 10% / 5%) &rarr;
+    <div className="min-h-screen bg-[#0b0f0d] text-[#f2f7f4] selection:bg-[#26c764]/25 selection:text-[#26c764] overflow-x-hidden">
+      {/* Status strip */}
+      <div className="border-b border-white/[0.06] bg-[#0e1310] text-xs py-2 px-4 flex items-center justify-center gap-2 text-[#83948a]">
+        <span className="relative flex h-1.5 w-1.5">
+          <span className="absolute inline-flex h-full w-full rounded-full bg-[#26c764] opacity-75 animate-ping" />
+          <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#26c764]" />
+        </span>
+        <span>Epoch 1 Genesis Open</span>
+        <span className="text-white/15">·</span>
+        <span className="text-[#c8d3cc]">First 10,000 Pioneer Slots Earn 2.0x Boost</span>
+        {netStats && netStats.operators > 0 && (
+          <>
+            <span className="text-white/15">·</span>
+            <span className="text-[#c8d3cc]">
+              {netStats.operators.toLocaleString()} operators · {netStats.onlineNodes.toLocaleString()} nodes online
+            </span>
+          </>
+        )}
+        <span className="text-white/15">·</span>
+        <Link href={dashboardHref("rewards")} className="text-[#c8d3cc] hover:text-white transition-colors">
+          Referral tiers 20 / 10 / 5%
         </Link>
       </div>
 
-      {/* Main Navigation */}
-      <nav className="border-b border-white/[0.08] bg-[#090c0a]/80 backdrop-blur-xl sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-3 group">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#26c764] to-[#15803d] flex items-center justify-center text-[#041007] shadow-[0_0_20px_rgba(38,199,100,0.35)] font-black text-lg">
-              Æ
-            </div>
-            <div>
-              <span className="text-base font-extrabold tracking-tight text-white block leading-none">Aetheron</span>
-              <span className="text-[11px] text-[#26c764] font-semibold tracking-wider uppercase">Protocol</span>
-            </div>
+      {/* Navigation */}
+      <nav className="border-b border-white/[0.08] bg-[#0b0f0d]/80 backdrop-blur-xl sticky top-0 z-50">
+        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-2.5">
+            <img src="/logo.svg" alt="Aetheron" className="w-8 h-8 rounded-lg object-contain" />
+            <span className="text-sm font-medium tracking-tight text-white leading-none">Aetheron</span>
           </Link>
-          
-          <div className="hidden md:flex items-center gap-8 text-sm">
-            <a href="#how-it-works" className="text-[#849389] hover:text-white transition-colors font-medium">How It Works</a>
-            <a href="#residential-vs-datacenter" className="text-[#849389] hover:text-white transition-colors font-medium">The DePIN Advantage</a>
-            <a href="#calculator" className="text-[#849389] hover:text-white transition-colors font-medium">Earnings Calculator</a>
-            <a href="#privacy" className="text-[#849389] hover:text-white transition-colors font-medium">Zero-Knowledge Privacy</a>
+
+          <div className="hidden md:flex items-center gap-8 text-sm text-[#83948a]">
+            <a href="#how-it-works" className="hover:text-[#f2f7f4] transition-colors">How it works</a>
+            <a href="#rewards" className="hover:text-[#f2f7f4] transition-colors">Rewards</a>
+            <a href="#network" className="hover:text-[#f2f7f4] transition-colors">Network</a>
+            <a href="#calculator" className="hover:text-[#f2f7f4] transition-colors">Calculator</a>
           </div>
 
-          <div className="flex items-center gap-3">
-            <Link 
-              href="/dashboard" 
-              className="text-xs font-semibold px-4 py-2.5 rounded-xl text-[#849389] hover:text-white hover:bg-white/5 transition-all"
-            >
-              Dashboard
+          <div className="flex items-center gap-2">
+            <Link href="/login" className="text-sm px-3 py-2 rounded-lg text-[#83948a] hover:text-[#f2f7f4] transition-colors">
+              Log in
             </Link>
-            <Link 
-              href="/signup" 
-              className="px-5 py-2.5 rounded-xl bg-[#26c764] text-[#041007] font-bold text-xs hover:bg-[#2fe072] transition-all shadow-[0_0_20px_rgba(38,199,100,0.3)] active:scale-95"
-            >
-              Start Earning
+            <Link href="/signup" className="px-4 py-2 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors active:scale-[0.98]">
+              Start earning
             </Link>
           </div>
         </div>
       </nav>
 
-      {/* Hero Section: Split Screen with Real Interactive Extension UI */}
-      <section className="relative pt-16 pb-24 md:pt-24 md:pb-32 px-6">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[450px] bg-[radial-gradient(ellipse_at_top,rgba(38,199,100,0.15),transparent_70%)] pointer-events-none" />
+      {/* Hero */}
+      <section className="relative px-6 pt-16 pb-20 md:pt-24 md:pb-28 overflow-hidden">
+        {/* ambient ground */}
+        <div className="pointer-events-none absolute inset-0 bg-grid-pattern opacity-60" />
+        <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 h-[420px] w-[820px] rounded-full bg-[#26c764]/[0.07] blur-[120px]" />
 
-        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-center relative z-10">
-          {/* Left Column: Authoritative Copy */}
-          <div className="lg:col-span-7 space-y-6 text-center lg:text-left">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#111613] border border-white/10 text-[#26c764] text-xs font-semibold">
-              <Sparkles size={14} />
-              <span>Decentralized AI bandwidth protocol</span>
+        <div className="relative max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          <motion.div
+            className="lg:col-span-7"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.7, ease: [0.23, 1, 0.32, 1] }}
+          >
+            <div className="inline-flex items-center gap-2 text-sm text-[#83948a] rounded-full border border-white/[0.08] bg-white/[0.02] px-3 py-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#26c764]" />
+              <span>Epoch 1 Genesis • Decentralized Web Telemetry</span>
             </div>
 
-            <h1 className="text-4xl sm:text-6xl md:text-7xl font-extrabold tracking-tight leading-[1.05] text-white">
-              Get paid for the <br />
-              <span className="text-[#26c764]">
-                internet you don&apos;t use.
-              </span>
+            <h1 className="mt-6 text-4xl sm:text-5xl md:text-6xl font-medium tracking-tight leading-[1.06]">
+              Turn your idle connection into
+              <br />
+              <span className="text-[#26c764]">Epoch 1 rewards.</span>
             </h1>
 
-            <p className="text-base sm:text-lg text-[#849389] max-w-xl mx-auto lg:mx-0 leading-relaxed">
-              AI labs require raw public web data to train frontier models. Aetheron routes those requests through your unused home bandwidth. You earn rewards, verify on Solana, and keep your personal data 100% private.
+            <p className="mt-6 text-base sm:text-lg text-[#83948a] max-w-xl leading-relaxed">
+              Run the lightweight Aetheron Node to benchmark public endpoint latency,
+              verify residential network stability, and accumulate Epoch 1 pioneer
+              points—with zero proxy routing and 100% privacy.
             </p>
 
-            <div className="pt-2 flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4">
-              <Link 
-                href="/signup" 
-                className="w-full sm:w-auto px-7 py-3.5 rounded-xl bg-[#26c764] text-[#041007] font-bold text-sm hover:bg-[#2fe072] transition-colors flex items-center justify-center gap-2 active:scale-[0.98]"
-              >
-                Download Chrome Extension <ArrowRight size={16} />
+            <div className="mt-8 flex flex-col sm:flex-row gap-3">
+              <Link href="/signup" className="px-5 py-3.5 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors flex items-center justify-center gap-2 active:scale-[0.98]">
+                <Download size={16} /> Add to Chrome <ArrowRight size={15} />
               </Link>
-              <Link 
-                href="/dashboard" 
-                className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-[#111613] border border-white/10 hover:border-[#26c764]/40 hover:bg-[#161d18] transition-colors flex items-center justify-center gap-2 text-sm font-semibold"
-              >
-                Launch Web Portal &rarr;
+              <Link href={dashboardHref()} className="px-5 py-3.5 rounded-lg border border-white/[0.12] hover:bg-white/[0.04] text-sm font-medium transition-colors flex items-center justify-center active:scale-[0.98]">
+                Open dashboard
               </Link>
             </div>
 
-            {/* Quick Proof Points */}
-            <div className="pt-6 grid grid-cols-3 gap-4 border-t border-white/[0.08] max-w-lg mx-auto lg:mx-0 text-left">
+            <p className="mt-3 text-[11px] text-[#5f6f66] max-w-xl leading-relaxed">
+              Aether Points are Epoch 1 testnet &amp; loyalty points with no guaranteed cash value. No browsing data is ever read or sold.
+            </p>
+
+            <div className="mt-10 grid grid-cols-3 gap-6 border-t border-white/[0.06] pt-6 max-w-lg">
               <div>
-                <div className="text-xl font-bold font-mono text-white">2.4M+</div>
-                <div className="text-[11px] text-[#849389] uppercase tracking-wider mt-0.5">Verified Nodes</div>
+                <div className="text-lg font-mono tabular-nums">
+                  {netStats && netStats.operators > 0 ? netStats.operators.toLocaleString() : "Epoch 1"}
+                </div>
+                <div className="text-xs text-[#83948a] mt-1 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#26c764]" />
+                  {netStats && netStats.operators > 0 ? "Operators · Live" : "Genesis · Live"}
+                </div>
               </div>
               <div>
-                <div className="text-xl font-bold font-mono text-[#26c764]">95-100%</div>
-                <div className="text-[11px] text-[#849389] uppercase tracking-wider mt-0.5">Residential Score</div>
+                <div className="text-lg font-mono tabular-nums">95-100%</div>
+                <div className="text-xs text-[#83948a] mt-1">Residential score</div>
               </div>
               <div>
-                <div className="text-xl font-bold font-mono text-white">20% / 10% / 5%</div>
-                <div className="text-[11px] text-[#849389] uppercase tracking-wider mt-0.5">3-Tier Referrals</div>
+                <div className="text-lg font-mono tabular-nums">20 / 10 / 5%</div>
+                <div className="text-xs text-[#83948a] mt-1">3-tier referrals</div>
               </div>
             </div>
-          </div>
+          </motion.div>
 
-          {/* Right Column: Live Interactive Aetheron Extension in Browser Frame */}
-          <div className="lg:col-span-5 flex justify-center">
-            <div className="w-full max-w-[370px] rounded-2xl bg-[#090c0a] border border-white/[0.12] overflow-hidden relative">
-              {/* Fake Chrome Browser Tab Header */}
-              <div className="bg-[#111613] px-4 py-3 border-b border-white/[0.08] flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-2.5 h-2.5 rounded-full bg-white/20" />
-                  <div className="w-2.5 h-2.5 rounded-full bg-white/20" />
-                  <div className="w-2.5 h-2.5 rounded-full bg-white/20" />
+          {/* Live extension preview — the product moment */}
+          <motion.div
+            className="lg:col-span-5 flex flex-col items-center justify-center"
+            initial={{ opacity: 0, y: 24, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.8, delay: 0.1, ease: [0.23, 1, 0.32, 1] }}
+          >
+            <div className="w-full max-w-[360px] rounded-2xl border border-white/[0.1] bg-[#0e1310] overflow-hidden shadow-[0_24px_80px_-24px_rgba(38,199,100,0.25)]">
+              <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
                 </div>
-                <div className="px-3 py-1 rounded bg-black/40 text-[10px] text-[#849389] font-mono border border-white/5">
-                  chrome-extension://aetheron-node
-                </div>
-                <span className="text-[10px] font-bold text-[#26c764] font-mono">LIVE SYNC</span>
+                <span className="text-[10px] text-[#5f6f66] font-mono">aetheron-node</span>
+                <span className="text-[10px] font-mono text-[#5f6f66]">v2.1</span>
               </div>
 
-              {/* Extension UI Inside */}
-              <div className="p-5 space-y-4 bg-[#111613]">
-                {/* Node Brand & Account Header */}
+              <div className="p-5 space-y-4">
                 <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded-lg bg-[#26c764] flex items-center justify-center text-[#041007] font-bold text-sm">
-                      Æ
-                    </div>
+                    <img src="/logo.svg" alt="" className="w-7 h-7 rounded-lg object-contain" />
                     <div>
-                      <div className="text-xs font-bold text-white">Aetheron Node</div>
-                      <div className="text-[10px] text-[#849389]">operator@residential.ip</div>
+                      <div className="text-xs font-medium text-white leading-tight">Aetheron Node</div>
+                      <div className="text-[10px] text-[#5f6f66]">This device</div>
                     </div>
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/5 text-[#26c764] border border-white/10 font-mono">
-                    Epoch 1
-                  </span>
+                  <span className="text-[10px] font-mono text-[#83948a] px-2 py-0.5 rounded border border-white/10">Epoch 1</span>
                 </div>
 
-                {/* Live Epoch Earnings Card */}
-                <div className="p-4 rounded-xl bg-black/40 border border-white/[0.08] space-y-2">
-                  <div className="flex justify-between items-center text-xs text-[#849389]">
-                    <span>Epoch 1 Yield</span>
-                    <span className="text-[#26c764] font-semibold font-mono">+1.25/m rate</span>
+                <div className="p-4 rounded-xl bg-black/30 border border-white/[0.06]">
+                  <div className="flex justify-between items-center text-xs text-[#83948a]">
+                    <span>Epoch 1 yield</span>
+                    <span className="font-mono text-[#26c764]">+1.25 / min</span>
                   </div>
-                  <div className="text-3xl font-bold font-mono tracking-tight text-white">
+                  <div className="mt-2 text-3xl font-mono tabular-nums tracking-tight">
                     {livePoints.toFixed(2)}
                   </div>
-                  <div className={`p-2 rounded-lg border text-xs font-medium flex items-center justify-between transition-colors ${
-                    nodeConnected 
-                      ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" 
-                      : "bg-white/5 text-[#849389] border-white/10"
-                  }`}>
-                    <div className="flex items-center gap-2">
-                      <span className={`w-1.5 h-1.5 rounded-full ${nodeConnected ? "bg-[#26c764] animate-pulse" : "bg-muted-foreground"}`} />
-                      <span>{nodeConnected ? "Routing Web Bandwidth" : "Node Paused"}</span>
+                  <div className="mt-3 flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-2 text-[#c8d3cc]">
+                      <span className={`w-1.5 h-1.5 rounded-full ${nodeConnected ? "bg-[#26c764]" : "bg-[#5f6f66]"}`} />
+                      {nodeConnected ? "Node Connected" : "Node Paused"}
+                    </span>
+                    <span className="font-mono text-[10px] text-[#5f6f66]">{realIp}</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="p-3 rounded-lg bg-black/20 border border-white/[0.05]">
+                    <div className="text-[10px] text-[#5f6f66]">Network quality</div>
+                    <div className="text-sm font-mono tabular-nums text-[#26c764] mt-1">
+                      {nodeConnected ? "Residential" : "—"}
                     </div>
-                    <span className="text-[10px] opacity-75 font-mono">{realIp}</span>
+                  </div>
+                  <div className="p-3 rounded-lg bg-black/20 border border-white/[0.05]">
+                    <div className="text-[10px] text-[#5f6f66]">Uptime</div>
+                    <div className="text-sm font-mono tabular-nums mt-1">{formatUptime(uptimeSec)}</div>
                   </div>
                 </div>
 
-                {/* Live Node Metrics */}
-                <div className="grid grid-cols-2 gap-2 text-left">
-                  <div className="p-2.5 rounded-lg bg-black/20 border border-white/5 space-y-0.5">
-                    <div className="text-[10px] text-[#849389]">Network Quality</div>
-                    <div className="text-xs font-bold text-[#26c764] font-mono">95% Residential</div>
-                  </div>
-                  <div className="p-2.5 rounded-lg bg-black/20 border border-white/5 space-y-0.5">
-                    <div className="text-[10px] text-[#849389]">Uptime Clock</div>
-                    <div className="text-xs font-bold font-mono text-white">{formatUptime(uptimeSec)}</div>
-                  </div>
-                </div>
-
-                {/* Interactive Connect Button */}
                 <button
                   onClick={() => setNodeConnected(!nodeConnected)}
-                  className={`w-full py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-colors active:scale-[0.98] ${
+                  className={`w-full py-3 rounded-lg text-xs font-medium flex items-center justify-center gap-2 transition-colors active:scale-[0.98] ${
                     nodeConnected
-                      ? "bg-rose-500/15 text-rose-300 border border-rose-500/25 hover:bg-rose-500/25"
+                      ? "border border-white/[0.1] text-[#c8d3cc] hover:bg-white/[0.04]"
                       : "bg-[#26c764] text-[#041007] hover:bg-[#2fe072]"
                   }`}
                 >
                   <Wifi size={14} />
-                  {nodeConnected ? "Pause Node (Disconnect)" : "Connect Node & Start Earning"}
+                  {nodeConnected ? "Pause node" : "Connect node"}
                 </button>
-
-                <p className="text-[10px] text-center text-[#849389]">
-                  Interactive preview connected to local node telemetry
-                </p>
               </div>
             </div>
-          </div>
+            <p className="mt-3 text-[10px] text-[#5f6f66] font-mono text-center">
+              Live interactive simulation • Zero proxy traffic routed
+            </p>
+          </motion.div>
         </div>
       </section>
 
-      {/* Section 2: Why Residential IP Matters (Technical Proof) */}
-      <section id="residential-vs-datacenter" className="py-24 px-6 border-t border-white/[0.08] bg-[#111613]/50">
-        <div className="max-w-6xl mx-auto space-y-16">
-          <div className="text-center space-y-3">
-            <span className="text-xs font-bold text-[#26c764] tracking-widest uppercase">The DePIN Advantage</span>
-            <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white">
-              Why AI Labs Need Your Home Internet
+      {/* How it works */}
+      <section id="how-it-works" className="py-24 px-6 border-t border-white/[0.08]">
+        <div className="max-w-6xl mx-auto">
+          <div className="max-w-2xl">
+            <span className="text-sm text-[#83948a]">How it works</span>
+            <h2 className="mt-3 text-3xl sm:text-4xl font-medium tracking-tight">
+              Three steps to a running node
             </h2>
-            <p className="text-sm sm:text-base text-[#849389] max-w-2xl mx-auto leading-relaxed">
-              Over 90% of web scraping requests made from commercial data centers are blocked by Cloudflare, Akamai, and anti-bot firewalls. Residential IPs provide clean, organic web access.
+            <p className="mt-4 text-[#83948a] leading-relaxed">
+              From install to first points in under a minute. No hardware, no configuration,
+              no impact on your own browsing speed.
             </p>
           </div>
 
-          <div className="grid md:grid-cols-2 gap-8">
-            {/* Commercial Data Centers (Fails) */}
-            <div className="p-8 rounded-3xl bg-[#090c0a] border border-[#f85149]/20 space-y-6">
-              <div className="flex items-center justify-between pb-4 border-b border-white/5">
-                <h3 className="font-bold text-lg text-white">Commercial Data Centers</h3>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#f85149]/15 text-[#f85149] font-bold border border-[#f85149]/30">
-                  0% Quality Score
-                </span>
+          <div className="mt-12 grid md:grid-cols-3 gap-6">
+            {STEPS.map((step, i) => (
+              <div
+                key={step.title}
+                className="group relative p-7 rounded-2xl border border-white/[0.08] bg-[#0e1310] hover:border-[#26c764]/30 transition-colors"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#26c764]/10 border border-[#26c764]/20 text-[#26c764]">
+                    <step.icon size={20} />
+                  </div>
+                  <span className="text-3xl font-mono tabular-nums text-white/[0.06] group-hover:text-[#26c764]/20 transition-colors">
+                    0{i + 1}
+                  </span>
+                </div>
+                <h3 className="mt-5 font-medium text-lg">{step.title}</h3>
+                <p className="mt-2 text-sm text-[#83948a] leading-relaxed">{step.body}</p>
               </div>
-              <ul className="space-y-3 text-sm text-[#849389]">
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Rewards model */}
+      <section id="rewards" className="py-24 px-6 border-t border-white/[0.08] relative overflow-hidden">
+        <div className="pointer-events-none absolute inset-0 bg-grid-pattern opacity-40" />
+        <div className="relative max-w-6xl mx-auto">
+          <div className="max-w-2xl">
+            <span className="text-sm text-[#83948a]">Rewards</span>
+            <h2 className="mt-3 text-3xl sm:text-4xl font-medium tracking-tight">
+              Two streams of points, one rank ladder
+            </h2>
+            <p className="mt-4 text-[#83948a] leading-relaxed">
+              Every active second accrues points from verified uptime and measured
+              connection quality. Stack them to climb from Iron to Titan.
+            </p>
+          </div>
+
+          <div className="mt-12 grid md:grid-cols-2 gap-6">
+            {/* Dual metric */}
+            <div className="p-8 rounded-2xl border border-white/[0.08] bg-[#0e1310]">
+              <h3 className="font-medium text-lg flex items-center gap-2">
+                <Gauge size={18} className="text-[#26c764]" /> Dual-metric accrual
+              </h3>
+              <div className="mt-6 flex items-end gap-3">
+                <span className="text-4xl font-mono tabular-nums text-[#26c764] leading-none">
+                  <CountUp to={1.25} decimals={2} />
+                </span>
+                <span className="text-sm text-[#83948a] mb-1">base points / minute</span>
+              </div>
+              <div className="mt-6 space-y-4">
+                <div className="p-4 rounded-xl bg-black/30 border border-white/[0.05]">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-[#c8d3cc]">Uptime points</span>
+                    <span className="font-mono text-[#26c764]">1.25 / min</span>
+                  </div>
+                  <p className="mt-1 text-xs text-[#5f6f66]">× network quality × device multiplier</p>
+                </div>
+                <div className="p-4 rounded-xl bg-black/30 border border-white/[0.05]">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-[#c8d3cc]">Network points</span>
+                    <span className="font-mono text-[#26c764]">1.50 / MB</span>
+                  </div>
+                  <p className="mt-1 text-xs text-[#5f6f66]">× network quality on verified uptime</p>
+                </div>
+              </div>
+              <div className="mt-6 pt-5 border-t border-white/[0.06]">
+                <div className="text-xs text-[#83948a] mb-3">Device multipliers</div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="p-3 rounded-lg bg-black/20 border border-white/[0.05]">
+                    <Puzzle size={16} className="mx-auto text-[#83948a]" />
+                    <div className="mt-1.5 text-sm font-mono">1.0×</div>
+                    <div className="text-[10px] text-[#5f6f66]">Extension</div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-black/20 border border-white/[0.05]">
+                    <Monitor size={16} className="mx-auto text-[#83948a]" />
+                    <div className="mt-1.5 text-sm font-mono">2.0×</div>
+                    <div className="text-[10px] text-[#5f6f66]">Desktop</div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-black/20 border border-white/[0.05]">
+                    <Smartphone size={16} className="mx-auto text-[#83948a]" />
+                    <div className="mt-1.5 text-sm font-mono">3.0×</div>
+                    <div className="text-[10px] text-[#5f6f66]">Mobile</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Rank ladder */}
+            <div className="p-8 rounded-2xl border border-white/[0.08] bg-[#0e1310]">
+              <h3 className="font-medium text-lg flex items-center gap-2">
+                <ShieldCheck size={18} className="text-[#26c764]" /> Rank progression
+              </h3>
+              <div className="mt-6 space-y-1.5">
+                {RANKS.map((r) => (
+                  <div
+                    key={r.name}
+                    className="flex items-center justify-between px-3 py-2.5 rounded-lg hover:bg-white/[0.03] transition-colors"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#26c764]/70" />
+                      <span className="text-sm font-medium">{r.name}</span>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <span className="text-xs text-[#5f6f66] hidden sm:inline">{r.perk}</span>
+                      <span className="text-xs font-mono tabular-nums text-[#83948a] w-20 text-right">
+                        {r.pts} pts
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Network advantage */}
+      <section id="network" className="py-24 px-6 border-t border-white/[0.08]">
+        <div className="max-w-6xl mx-auto">
+          <div className="max-w-2xl">
+            <span className="text-sm text-[#83948a]">The network advantage</span>
+            <h2 className="mt-3 text-3xl sm:text-4xl font-medium tracking-tight">
+              Why residential uptime matters
+            </h2>
+            <p className="mt-4 text-[#83948a] leading-relaxed">
+              Public endpoints are reachable from almost anywhere, but the latency and
+              stability of a real residential connection is a far more honest signal of
+              how the open web performs for everyday users than a commercial data center.
+            </p>
+          </div>
+
+          <div className="mt-12 grid md:grid-cols-2 gap-6">
+            <div className="p-8 rounded-2xl border border-white/[0.08] bg-[#0e1310]">
+              <div className="flex items-center justify-between pb-4 border-b border-white/[0.06]">
+                <h3 className="font-medium text-lg">Commercial data centers</h3>
+                <span className="text-xs font-mono text-[#f85149]">0% quality</span>
+              </div>
+              <ul className="mt-6 space-y-4 text-sm text-[#83948a]">
                 <li className="flex items-start gap-3">
                   <XCircle size={18} className="text-[#f85149] flex-shrink-0 mt-0.5" />
-                  <span>Flagged by Cloudflare &amp; Akamai IP blacklists within seconds.</span>
+                  <span>Flagged by Cloudflare and Akamai IP blacklists within seconds.</span>
                 </li>
                 <li className="flex items-start gap-3">
                   <XCircle size={18} className="text-[#f85149] flex-shrink-0 mt-0.5" />
-                  <span>Served CAPTCHAs, bot walls, and corrupted training data.</span>
+                  <span>Served CAPTCHAs and bot walls that skew latency measurements.</span>
                 </li>
                 <li className="flex items-start gap-3">
                   <XCircle size={18} className="text-[#f85149] flex-shrink-0 mt-0.5" />
-                  <span>Causes AI models to hallucinate or lack real-time web awareness.</span>
+                  <span>Produce latency numbers that do not reflect real users.</span>
                 </li>
               </ul>
             </div>
 
-            {/* Aetheron Residential Nodes (Succeeds) */}
-            <div className="p-8 rounded-3xl bg-[#090c0a] border border-[#26c764]/30 shadow-[0_0_35px_rgba(38,199,100,0.15)] space-y-6">
-              <div className="flex items-center justify-between pb-4 border-b border-white/5">
-                <h3 className="font-bold text-lg text-white">Aetheron Residential Nodes</h3>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#26c764]/15 text-[#26c764] font-bold border border-[#26c764]/30">
-                  95-100% Quality Score
-                </span>
+            <div className="p-8 rounded-2xl border border-[#26c764]/30 bg-[#0e1310]">
+              <div className="flex items-center justify-between pb-4 border-b border-white/[0.06]">
+                <h3 className="font-medium text-lg">Aetheron residential nodes</h3>
+                <span className="text-xs font-mono text-[#26c764]">95–100% quality</span>
               </div>
-              <ul className="space-y-3 text-sm text-white">
+              <ul className="mt-6 space-y-4 text-sm text-[#c8d3cc]">
                 <li className="flex items-start gap-3">
                   <CheckCircle2 size={18} className="text-[#26c764] flex-shrink-0 mt-0.5" />
-                  <span>Authentic home broadband routes that pass anti-bot heuristics cleanly.</span>
+                  <span>Home broadband that reflects how the open web really performs.</span>
                 </li>
                 <li className="flex items-start gap-3">
                   <CheckCircle2 size={18} className="text-[#26c764] flex-shrink-0 mt-0.5" />
-                  <span>Encrypted public web requests executed with zero personal data leakage.</span>
+                  <span>Only fixed public-endpoint pings — no personal data exposure.</span>
                 </li>
                 <li className="flex items-start gap-3">
                   <CheckCircle2 size={18} className="text-[#26c764] flex-shrink-0 mt-0.5" />
-                  <span>Direct passive points rewards convertible toward token allocations on Solana.</span>
+                  <span>Points that may be considered for a future Genesis snapshot, with no guaranteed value.</span>
                 </li>
               </ul>
             </div>
@@ -324,130 +532,208 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Section 3: Interactive 3-Tier Earnings Calculator */}
+      {/* Calculator */}
       <section id="calculator" className="py-24 px-6 border-t border-white/[0.08]">
-        <div className="max-w-5xl mx-auto space-y-12">
-          <div className="text-center space-y-3">
-            <span className="text-xs font-bold text-[#26c764] tracking-widest uppercase">Network Growth Math</span>
-            <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white">
-              3-Tier Referral Family Tree Calculator
+        <div className="max-w-5xl mx-auto">
+          <div className="max-w-2xl">
+            <span className="text-sm text-[#83948a]">Network growth</span>
+            <h2 className="mt-3 text-3xl sm:text-4xl font-medium tracking-tight">
+              Referral earnings calculator
             </h2>
-            <p className="text-sm sm:text-base text-[#849389] max-w-xl mx-auto">
-              Simulate your passive commission as your network scales across Tier 1 (20%), Tier 2 (10%), and Tier 3 (5%).
+            <p className="mt-4 text-[#83948a] leading-relaxed">
+              Model your commission as your network grows across Tier 1 (20%),
+              Tier 2 (10%), and Tier 3 (5%).
             </p>
           </div>
 
-          <div className="p-8 sm:p-10 rounded-3xl bg-[#111613] border border-white/10 space-y-8">
+          <div className="mt-12 p-8 sm:p-10 rounded-2xl border border-white/[0.08] bg-[#0e1310] space-y-8">
             <div className="space-y-4">
               <div className="flex justify-between items-center">
-                <label className="text-sm font-bold text-white">Direct Referrals (Tier 1 Invites):</label>
-                <span className="text-xl font-bold font-mono text-[#26c764]">{refCount} Operators</span>
+                <label className="text-sm font-medium">Direct referrals</label>
+                <span className="text-lg font-mono tabular-nums text-[#26c764]">{refCount} operators</span>
               </div>
-              <input 
-                type="range" 
-                min={2} 
-                max={50} 
+              <input
+                type="range"
+                min={2}
+                max={50}
                 value={refCount}
                 onChange={(e) => setRefCount(Number(e.target.value))}
                 className="w-full accent-[#26c764] cursor-pointer"
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-4 border-t border-white/10">
-              <div className="p-5 rounded-2xl bg-black/40 border border-white/5 space-y-1">
-                <div className="text-xs text-[#849389] uppercase font-semibold">Tier 1 (20% Cut)</div>
-                <div className="text-2xl font-bold font-mono text-white">+{Math.round(calculatedTier1 * 0.2)} pts</div>
-                <div className="text-[11px] text-[#849389]">{refCount} Direct Invites</div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-6 border-t border-white/[0.06]">
+              <div className="p-5 rounded-xl bg-black/30 border border-white/[0.05]">
+                <div className="text-xs text-[#83948a]">Tier 1 · 20%</div>
+                <div className="mt-2 text-2xl font-mono tabular-nums">+{Math.round(calculatedTier1 * 0.2)} pts</div>
+                <div className="text-[11px] text-[#5f6f66] mt-1">{refCount} direct invites</div>
               </div>
-
-              <div className="p-5 rounded-2xl bg-black/40 border border-white/5 space-y-1">
-                <div className="text-xs text-[#849389] uppercase font-semibold">Tier 2 (10% Cut)</div>
-                <div className="text-2xl font-bold font-mono text-white">+{Math.round(calculatedTier2 * 0.1)} pts</div>
-                <div className="text-[11px] text-[#849389]">~{Math.round(refCount * 2.5)} Sub-Invites</div>
+              <div className="p-5 rounded-xl bg-black/30 border border-white/[0.05]">
+                <div className="text-xs text-[#83948a]">Tier 2 · 10%</div>
+                <div className="mt-2 text-2xl font-mono tabular-nums">+{Math.round(calculatedTier2 * 0.1)} pts</div>
+                <div className="text-[11px] text-[#5f6f66] mt-1">~{Math.round(refCount * 2.5)} sub-invites</div>
               </div>
-
-              <div className="p-5 rounded-2xl bg-black/40 border border-white/5 space-y-1">
-                <div className="text-xs text-[#849389] uppercase font-semibold">Tier 3 (5% Cut)</div>
-                <div className="text-2xl font-bold font-mono text-white">+{Math.round(calculatedTier3 * 0.05)} pts</div>
-                <div className="text-[11px] text-[#849389]">~{Math.round(refCount * 5)} Extended Network</div>
+              <div className="p-5 rounded-xl bg-black/30 border border-white/[0.05]">
+                <div className="text-xs text-[#83948a]">Tier 3 · 5%</div>
+                <div className="mt-2 text-2xl font-mono tabular-nums">+{Math.round(calculatedTier3 * 0.05)} pts</div>
+                <div className="text-[11px] text-[#5f6f66] mt-1">~{Math.round(refCount * 5)} extended</div>
               </div>
             </div>
 
-            <div className="p-6 rounded-2xl bg-gradient-to-r from-[#26c764]/15 to-transparent border border-[#26c764]/30 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="p-6 rounded-xl border border-[#26c764]/30 bg-[#0e1310] flex flex-col sm:flex-row items-center justify-between gap-4">
               <div>
-                <span className="text-xs font-bold uppercase text-[#26c764]">Estimated Epoch Commission</span>
-                <div className="text-3xl sm:text-4xl font-black font-mono text-white">
-                  +{totalCalculated.toLocaleString()} Points / Epoch
+                <span className="text-xs text-[#83948a]">Estimated epoch commission</span>
+                <div className="mt-1 text-3xl font-mono tabular-nums">
+                  +{totalCalculated.toLocaleString()} <span className="text-base text-[#83948a]">pts / epoch</span>
                 </div>
               </div>
-              <Link 
-                href="/signup" 
-                className="px-6 py-3 rounded-xl bg-[#26c764] text-[#041007] font-bold text-xs hover:bg-[#2fe072] transition-all shadow-[0_0_20px_rgba(38,199,100,0.3)]"
-              >
-                Get Your Referral Link
+              <Link href="/signup" className="px-6 py-3 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors active:scale-[0.98]">
+                Get your referral link
               </Link>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Section 4: Zero-Knowledge Privacy Guarantee */}
-      <section id="privacy" className="py-24 px-6 border-t border-white/[0.08] bg-[#111613]/50">
-        <div className="max-w-5xl mx-auto space-y-12">
-          <div className="text-center space-y-3">
-            <span className="text-xs font-bold text-[#26c764] tracking-widest uppercase">Zero Compromise</span>
-            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
-              What Aetheron Sees vs What Remains Private
+      {/* Privacy */}
+      <section id="privacy" className="py-24 px-6 border-t border-white/[0.08]">
+        <div className="max-w-5xl mx-auto">
+          <div className="max-w-2xl">
+            <span className="text-sm text-[#83948a]">Privacy</span>
+            <h2 className="mt-3 text-3xl sm:text-4xl font-medium tracking-tight">
+              What Aetheron measures, and what it never sees
             </h2>
-            <p className="text-sm text-[#849389] max-w-lg mx-auto">
-              Aetheron never inspects user packets or browser storage. Only unused network throughput is utilized.
+            <p className="mt-4 text-[#83948a] leading-relaxed">
+              Only a fixed allowlist of public endpoints is ever contacted. Packets and
+              browser storage are never inspected.
             </p>
           </div>
 
-          <div className="grid md:grid-cols-2 gap-8">
-            <div className="p-6 rounded-2xl bg-[#090c0a] border border-white/10 space-y-4">
-              <h3 className="font-bold text-base text-white flex items-center gap-2">
+          <div className="mt-12 grid md:grid-cols-2 gap-6">
+            <div className="p-6 rounded-2xl border border-white/[0.08] bg-[#0e1310]">
+              <h3 className="font-medium flex items-center gap-2">
                 <CheckCircle2 size={18} className="text-[#26c764]" />
-                What Aetheron Node Routes:
+                What gets measured
               </h3>
-              <ul className="space-y-2 text-xs text-[#849389]">
-                <li className="flex items-center gap-2">• Encrypted public web pages (e.g., Wikipedia articles, public forum threads).</li>
-                <li className="flex items-center gap-2">• Search index requests for academic AI training benchmarks.</li>
-                <li className="flex items-center gap-2">• Basic ping and residential latency verification metrics.</li>
+              <ul className="mt-4 space-y-3 text-sm text-[#83948a]">
+                <li>Continuous residential uptime while the node is connected.</li>
+                <li>Latency and stability against a small, fixed public-endpoint allowlist.</li>
+                <li>Basic residential IP classification for eligibility.</li>
               </ul>
             </div>
 
-            <div className="p-6 rounded-2xl bg-[#090c0a] border border-white/10 space-y-4">
-              <h3 className="font-bold text-base text-white flex items-center gap-2">
+            <div className="p-6 rounded-2xl border border-white/[0.08] bg-[#0e1310]">
+              <h3 className="font-medium flex items-center gap-2">
                 <Lock size={18} className="text-[#26c764]" />
-                What Aetheron NEVER Has Access To:
+                What it never accesses
               </h3>
-              <ul className="space-y-2 text-xs text-[#849389]">
-                <li className="flex items-center gap-2">• Your personal browsing history, bookmarks, or tabs.</li>
-                <li className="flex items-center gap-2">• Passwords, login cookies, sessions, or private tokens.</li>
-                <li className="flex items-center gap-2">• Local hard drive files, system memory, or personal network devices.</li>
+              <ul className="mt-4 space-y-3 text-sm text-[#83948a]">
+                <li>Your browsing history, bookmarks, or tabs.</li>
+                <li>Passwords, cookies, sessions, or private tokens.</li>
+                <li>Local files, system memory, or other devices.</li>
               </ul>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="py-16 px-6 border-t border-white/[0.08] bg-[#090c0a]">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-8 text-xs text-[#849389]">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-[#26c764] flex items-center justify-center text-black font-extrabold text-sm">
-              Æ
-            </div>
-            <span>&copy; 2026 Aetheron Protocol. The AI Data Layer Owned by the People.</span>
+      {/* FAQ */}
+      <section id="faq" className="py-24 px-6 border-t border-white/[0.08]">
+        <div className="max-w-3xl mx-auto">
+          <div className="max-w-2xl">
+            <span className="text-sm text-[#83948a]">FAQ</span>
+            <h2 className="mt-3 text-3xl sm:text-4xl font-medium tracking-tight">
+              Questions, answered
+            </h2>
           </div>
 
+          <div className="mt-10 divide-y divide-white/[0.06] border-y border-white/[0.06]">
+            {FAQS.map((faq, i) => (
+              <div key={faq.q}>
+                <button
+                  onClick={() => setOpenFaq(openFaq === i ? null : i)}
+                  className="w-full flex items-center justify-between gap-4 py-5 text-left group"
+                >
+                  <span className="font-medium group-hover:text-[#26c764] transition-colors">{faq.q}</span>
+                  <ChevronDown
+                    size={18}
+                    className={`text-[#83948a] flex-shrink-0 transition-transform duration-300 ${
+                      openFaq === i ? "rotate-180 text-[#26c764]" : ""
+                    }`}
+                  />
+                </button>
+                <div
+                  className={`grid transition-all duration-300 ease-out ${
+                    openFaq === i ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <p className="pb-5 text-sm text-[#83948a] leading-relaxed max-w-2xl">{faq.a}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Final CTA band */}
+      <section className="px-6 py-20 border-t border-white/[0.08]">
+        <div className="max-w-5xl mx-auto rounded-3xl border border-[#26c764]/25 bg-gradient-to-b from-[#0e1310] to-[#0b0f0d] p-10 sm:p-14 text-center relative overflow-hidden">
+          <div className="pointer-events-none absolute -bottom-32 left-1/2 -translate-x-1/2 h-[300px] w-[600px] rounded-full bg-[#26c764]/[0.08] blur-[100px]" />
+          <div className="relative">
+            <h2 className="text-3xl sm:text-4xl font-medium tracking-tight">
+              Put your idle connection to work
+            </h2>
+            <p className="mt-4 text-[#83948a] max-w-xl mx-auto leading-relaxed">
+              Join Epoch 1 and start earning points for the uptime your connection already provides.
+            </p>
+            <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
+              <Link href="/signup" className="px-6 py-3.5 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors flex items-center justify-center gap-2 active:scale-[0.98]">
+                <Download size={16} /> Add to Chrome <ArrowRight size={15} />
+              </Link>
+              <Link href={dashboardHref()} className="px-6 py-3.5 rounded-lg border border-white/[0.12] hover:bg-white/[0.04] text-sm font-medium transition-colors flex items-center justify-center active:scale-[0.98]">
+                Open dashboard
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Compliance & Transparency Disclosure */}
+      <section className="py-10 px-6 border-t border-white/[0.08] bg-[#0b0f0d]/60">
+        <div className="max-w-3xl mx-auto space-y-3 text-xs text-[#83948a] leading-relaxed">
+          <h2 className="text-sm font-semibold text-[#f2f7f4]">Transparency &amp; Compliance</h2>
+          <p>
+            <strong className="text-[#c8d3cc]">What the node does:</strong> the Aetheron Node measures
+            your residential network uptime and the latency and stability of a small, fixed allowlist
+            of public endpoints, for decentralized web-reliability benchmarking.
+          </p>
+          <p>
+            <strong className="text-[#c8d3cc]">What it never touches:</strong> it never reads your
+            browsing history, cookies, page contents, or personal traffic, and it never proxies,
+            tunnels, or routes your connection.
+          </p>
+          <p>
+            <strong className="text-[#c8d3cc]">Points disclaimer:</strong> Aether Points are Epoch 1
+            testnet/loyalty points with no guaranteed cash or token value.
+          </p>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer className="py-12 px-6 border-t border-white/[0.08]">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6 text-sm text-[#83948a]">
+          <div className="flex items-center gap-3">
+            <img src="/logo.svg" alt="" className="w-8 h-8 rounded-lg object-contain" />
+            <span>© 2026 Aetheron Protocol</span>
+          </div>
           <div className="flex items-center gap-6">
-            <Link href="/dashboard" className="hover:text-white transition-colors">Node Dashboard</Link>
-            <Link href="/dashboard/rewards" className="hover:text-white transition-colors">Referral Family Tree</Link>
-            <Link href="/dashboard/profile" className="hover:text-white transition-colors">Web3 Wallet</Link>
-            <Link href="/login" className="hover:text-white transition-colors">Sign In</Link>
-            <Link href="/signup" className="text-[#26c764] hover:underline font-bold">Launch Node</Link>
+            <Link href={dashboardHref()} className="hover:text-white transition-colors">Dashboard</Link>
+            <Link href={dashboardHref("rewards")} className="hover:text-white transition-colors">Referrals</Link>
+            <Link href="/privacy" className="hover:text-white transition-colors">Privacy</Link>
+            <Link href="/login" className="hover:text-white transition-colors">Log in</Link>
+            <Link href="/signup" className="text-[#26c764] hover:underline">Launch node</Link>
           </div>
         </div>
       </footer>

@@ -2,12 +2,13 @@
 
 import { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Network, Mail, Lock, ArrowRight, Loader2, User, Gift, CheckCircle2 } from "lucide-react";
 import { signUpWithEmail, signInWithGoogle, supabase } from "@/lib/supabase";
+import { authedFetch } from "@/lib/clientFetch";
+import { goToDashboard } from "@/lib/appUrl";
 
 function SignupContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const refParam = searchParams.get("ref");
 
@@ -27,7 +28,7 @@ function SignupContent() {
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user) {
-        router.push("/dashboard");
+        goToDashboard();
       }
     });
 
@@ -35,12 +36,12 @@ function SignupContent() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
-        router.push("/dashboard");
+        goToDashboard();
       }
     });
 
     return () => subscription.unsubscribe();
-  }, [router]);
+  }, []);
 
   const handleEmailSignup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,19 +49,23 @@ function SignupContent() {
     setLoading(true);
 
     try {
-      await signUpWithEmail(email, password, {
+      const authData = await signUpWithEmail(email, password, {
         username,
         referralCode,
       });
 
-      // Register referral code link in protocol
-      await fetch("/api/referrals", {
+      const newUserId = authData?.user?.id || `usr-${Date.now()}`;
+
+      // Register referral code link in protocol (identity comes from the session token)
+      await authedFetch("/api/referrals", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, code: referralCode }),
+        body: JSON.stringify({
+          action: "link_signup",
+          code: referralCode,
+        }),
       }).catch(() => {});
 
-      router.push("/dashboard");
+      goToDashboard();
     } catch (err: any) {
       setError(err.message || "Failed to create account in Supabase.");
       setLoading(false);
@@ -71,6 +76,9 @@ function SignupContent() {
     setError("");
     setLoading(true);
     try {
+      if (referralCode) {
+        localStorage.setItem("aetheron_pending_ref_code", referralCode);
+      }
       await signInWithGoogle();
     } catch (err: any) {
       setError(err.message || "Failed to sign up with Google.");
@@ -82,12 +90,14 @@ function SignupContent() {
     <div className="min-h-screen bg-[#090c0a] flex flex-col items-center justify-center relative overflow-hidden py-12 px-4">
       <div className="w-full max-w-md p-8 rounded-2xl bg-[#111613] border border-white/[0.08] relative z-10">
         <div className="flex flex-col items-center mb-6">
-          <div className="w-12 h-12 rounded-xl bg-[#26c764] flex items-center justify-center text-[#041007] font-bold text-xl mb-4">
-            Æ
-          </div>
+          <img 
+            src="/logo.svg" 
+            alt="Aetheron Protocol" 
+            className="w-12 h-12 rounded-xl object-contain mb-4"
+          />
           <h1 className="text-xl font-bold tracking-tight text-white">Join Aetheron Network</h1>
           <p className="text-[#849389] text-xs text-center mt-1">
-            Share unused bandwidth, support open AI, and harvest Epoch 1 Genesis rewards with Supabase Auth.
+            Connect your node, benchmark residential uptime, and earn Epoch 1 Genesis rewards with Supabase Auth.
           </p>
         </div>
 
@@ -95,7 +105,7 @@ function SignupContent() {
         <div className="mb-6 p-3.5 rounded-xl bg-black/40 border border-white/[0.08] flex items-center gap-3">
           <Gift className="text-[#26c764] flex-shrink-0" size={18} />
           <div className="text-xs text-[#849389]">
-            <span className="font-semibold text-white">5,000 Points Bonus</span> unlocked when reaching 100 hours of qualifying uptime.
+            <span className="font-semibold text-white">+1,000 Points welcome boost</span> for you and your referrer after 24 hours of verified uptime.
           </div>
         </div>
 

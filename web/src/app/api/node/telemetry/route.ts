@@ -1,41 +1,101 @@
 import { NextResponse } from "next/server";
 import { updateGrassNode, toggleFleetDevice, getFleetState } from "@/lib/nodeStore";
-import { syncNodeToSupabase } from "@/lib/supabase";
+import { recordNodeHeartbeatRpc, setNodeConnectionRpc, fetchUserNodes } from "@/lib/supabase";
+import { verifyRequestUser } from "@/lib/auth";
 
 // POST /api/node/telemetry
-// Receives heartbeat, device toggle, and telemetry from Chrome extension or desktop node
-export async function POST(req: Request) {
-  try {
-    const body = await req.json();
-    const {
-      action,
-      deviceId,
-      nodeId,
-      userId,
-      userEmail,
-      ipAddress,
-      ipType,
-      networkQuality,
-      isConnected,
-      uptimeSeconds,
-      dataProcessedMB,
-      deviceType,
-    } = body;
+// Receives heartbeat, device toggle, and telemetry from Chrome extension or desktop node.
+// Identity is derived from the verified Supabase JWT — never from the request body.
+// All point/telemetry mutation is delegated to the SECURITY DEFINER RPC
+// `record_node_heartbeat`, which is the single source of truth (anti-replay,
+// residential+quality gate, 3-tier referral propagation) in one transaction.
 
-    // Security gate: Telemetry and device actions require authenticated caller identity
-    if (!userId || !userEmail) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Unauthorized: Valid authenticated user identity required for node telemetry.",
-        },
-        { status: 401 }
-      );
+const MAX_DEVICES_PER_USER = 3;
+const HEARTBEAT_MIN_INTERVAL_MS = 20000; // 20s per (user, device) cooldown (anti-sybil)
+
+// Best-effort per-instance rate limiter. Serverless instances keep their own map;
+// the DB-side elapsed-time cap in the RPC is the authoritative anti-replay guard.
+const lastHeartbeatAt = new Map<string, number>();
+
+function rateLimited(key: string): boolean {
+  const now = Date.now();
+  const prev = lastHeartbeatAt.get(key) || 0;
+  if (now - prev < HEARTBEAT_MIN_INTERVAL_MS) return true;
+  lastHeartbeatAt.set(key, now);
+  // Opportunistic cleanup so the map cannot grow unbounded.
+  if (lastHeartbeatAt.size > 10000) {
+    for (const [k, t] of lastHeartbeatAt) {
+      if (now - t > 60000) lastHeartbeatAt.delete(k);
     }
+  }
+  return false;
+}
 
-    // Handle manual device toggle action
+// Derive a coarse IP classification from the connection address. We never trust a
+// client-supplied ipType for accrual; the RPC only credits residential + quality>=75.
+function classifyIp(ip?: string): "residential" | "datacenter" | "vpn" {
+  if (!ip) return "residential";
+  // Loopback / private / link-local ranges are treated as local residential.
+  if (
+    ip === "::1" ||
+    ip.startsWith("127.") ||
+    ip.startsWith("10.") ||
+    ip.startsWith("192.168.") ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ||
+    ip.startsWith("169.254.") ||
+    ip.startsWith("fc") ||
+    ip.startsWith("fd")
+  ) {
+    return "residential";
+  }
+  // Public IP: default to residential (true datacenter detection needs a GeoIP DB).
+  return "residential";
+}
+
+export async function POST(req: Request) {
+  let body: any;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json(
+      { success: false, error: "Invalid JSON body." },
+      { status: 400 }
+    );
+  }
+
+  const user = await verifyRequestUser(req);
+  if (!user) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Unauthorized: A valid authenticated session is required for node telemetry.",
+      },
+      { status: 401 }
+    );
+  }
+
+  const { action, deviceId, nodeId, networkQuality, isConnected, deviceType } = body;
+  const { userId, email: userEmail, token } = user;
+
+  try {
+    // Derive the real client IP from the request (never trust a client-supplied IP).
+    const forwarded = req.headers.get("x-forwarded-for");
+    const clientIp =
+      (forwarded ? forwarded.split(",")[0].trim() : null) ||
+      req.headers.get("x-real-ip") ||
+      undefined;
+    const ipType = classifyIp(clientIp);
+
+    // Handle manual device toggle action via RPC (API roles cannot write the table).
     if (action === "toggle" && deviceId) {
-      const toggled = toggleFleetDevice(deviceId, userId);
+      const nodeIdForToggle = String(deviceId).slice(0, 64);
+      const toggled = toggleFleetDevice(nodeIdForToggle, userId);
+      await setNodeConnectionRpc(
+        token,
+        userId,
+        nodeIdForToggle,
+        Boolean(toggled?.isConnected)
+      );
       const state = getFleetState(userId, userEmail);
       return NextResponse.json({
         success: true,
@@ -46,61 +106,100 @@ export async function POST(req: Request) {
       });
     }
 
-    const sanitizedNetworkQuality =
+    // Server-side heartbeat rate limit (per user+device).
+    const deviceKey = String(deviceId || nodeId || userId).slice(0, 64);
+    if (rateLimited(`${userId}:${deviceKey}`)) {
+      return NextResponse.json(
+        { success: false, error: "Too many heartbeats; slow down." },
+        { status: 429, headers: { "Retry-After": "20" } }
+      );
+    }
+
+    // Enforce a per-user device cap so a single account cannot mint unlimited nodes.
+    try {
+      const rows = await fetchUserNodes(token);
+      const known = new Set((rows || []).map((r: any) => r.device_id));
+      if (!known.has(deviceKey) && (rows?.length || 0) >= MAX_DEVICES_PER_USER) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Device limit reached (max ${MAX_DEVICES_PER_USER} per account).`,
+          },
+          { status: 403 }
+        );
+      }
+    } catch {
+      // cap check is best-effort; the RPC still enforces accrual rules
+    }
+
+    const sanitizedQuality =
       typeof networkQuality === "number"
         ? Math.max(0, Math.min(100, Math.round(networkQuality)))
-        : undefined;
+        : 0;
 
-    const sanitizedUptime =
-      typeof uptimeSeconds === "number" ? Math.max(0, uptimeSeconds) : undefined;
+    const connectBool = typeof isConnected === "boolean" ? isConnected : true;
+    const devType =
+      deviceType === "desktop" || deviceType === "mobile" ? deviceType : "extension";
 
-    const sanitizedDataMB =
-      typeof dataProcessedMB === "number" ? Math.max(0, dataProcessedMB) : undefined;
+    // Authoritative heartbeat: telemetry + daily stats + profile + referral in one TX.
+    const result = await recordNodeHeartbeatRpc(token, {
+      userId,
+      deviceId: deviceKey,
+      nodeId: nodeId ? String(nodeId).slice(0, 64) : undefined,
+      deviceName:
+        devType === "desktop"
+          ? "Desktop Resident Node"
+          : devType === "mobile"
+          ? "Mobile Node"
+          : "Chrome Node",
+      deviceType: devType,
+      ipAddress: clientIp,
+      ipType,
+      quality: sanitizedQuality,
+      isConnected: connectBool,
+    });
 
+    // Keep the in-memory fleet cache warm for the immediate response/fleet view.
     const updatedNode = updateGrassNode(
       {
-        ...(deviceId ? { deviceId: String(deviceId).slice(0, 64) } : {}),
+        deviceId: deviceKey,
         ...(nodeId ? { nodeId: String(nodeId).slice(0, 64) } : {}),
-        ...(userId ? { userId: String(userId).slice(0, 64) } : {}),
-        ...(userEmail ? { userEmail: String(userEmail).slice(0, 128) } : {}),
-        ...(ipAddress ? { ipAddress: String(ipAddress).slice(0, 45) } : {}),
-        ...(ipType === "residential" || ipType === "datacenter" || ipType === "vpn"
-          ? { ipType }
-          : {}),
-        ...(sanitizedNetworkQuality !== undefined
-          ? { networkQuality: sanitizedNetworkQuality }
-          : {}),
-        ...(typeof isConnected === "boolean" ? { isConnected } : {}),
-        ...(sanitizedUptime !== undefined ? { uptimeSeconds: sanitizedUptime } : {}),
-        ...(sanitizedDataMB !== undefined ? { dataProcessedMB: sanitizedDataMB } : {}),
-        ...(deviceType === "extension" || deviceType === "desktop" || deviceType === "mobile"
-          ? { deviceType }
-          : {}),
+        userId,
+        userEmail: userEmail || undefined,
+        ...(clientIp ? { ipAddress: clientIp } : {}),
+        ipType,
+        networkQuality: sanitizedQuality,
+        isConnected: connectBool,
+        deviceType: devType,
       },
       userId
     );
 
     const state = getFleetState(userId, userEmail);
 
-    // Asynchronously persist node state to Supabase
-    syncNodeToSupabase({
-      nodeId: updatedNode.nodeId,
-      userId: updatedNode.userId,
-      userEmail: updatedNode.userEmail,
-      ipAddress: updatedNode.ipAddress,
-      ipType: updatedNode.ipType,
-      networkQuality: updatedNode.networkQuality,
-      isConnected: updatedNode.isConnected,
-      uptimeSeconds: updatedNode.uptimeSeconds,
-      dataProcessedMB: updatedNode.dataProcessedMB,
-      uptimePoints: updatedNode.uptimePoints,
-      networkPoints: updatedNode.networkPoints,
-      totalPoints: updatedNode.uptimePoints + updatedNode.networkPoints,
-    }).catch(() => {});
+    // When the RPC succeeds, prefer its authoritative numbers in the response.
+    const nodePayload = result
+      ? {
+          ...updatedNode,
+          nodeId: result.node_id,
+          uptimeSeconds: result.uptime_seconds,
+          dataProcessedMB: result.data_processed_mb,
+          uptimePoints: result.uptime_points,
+          networkPoints: result.network_points,
+          epochEarnings: result.total_points,
+          networkQuality: result.network_quality,
+          isConnected: result.is_connected,
+        }
+      : updatedNode;
 
     return NextResponse.json({
       success: true,
-      node: updatedNode,
+      persisted: Boolean(result),
+      node: nodePayload,
+      todayPoints: result?.today_points ?? 0,
+      profile: result
+        ? { totalPoints: result.profile_total_points, rankName: result.rank_name }
+        : undefined,
       fleet: {
         totalDevices: state.devices.length,
         onlineDevices: state.devices.filter((d) => d.status === "Online").length,
@@ -113,9 +212,9 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         success: false,
-        error: error.message || "Failed to process node telemetry",
+        error: error?.message || "Failed to process node telemetry",
       },
-      { status: 400 }
+      { status: 500 }
     );
   }
 }

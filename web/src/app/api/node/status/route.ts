@@ -1,29 +1,124 @@
 import { NextResponse } from "next/server";
-import { getFleetState, calculateRank } from "@/lib/nodeStore";
+import { getFleetState, calculateRank, generateMonthEpochData, seedDemoState } from "@/lib/nodeStore";
+import { verifyRequestUser } from "@/lib/auth";
+import { fetchUserNodes, fetchUserDailyStats, seedUserBaselineToSupabase, fetchProfileStreak, userScopedClient } from "@/lib/supabase";
+import { getReferralSummary } from "@/lib/referrals";
+
+// Demo seeding populates a realistic fleet so the dashboard is not empty on first
+// load. It is OFF by default everywhere (dev and prod) and ONLY runs when the
+// deployment explicitly sets ENABLE_DEMO_SEED=true, so no environment ever
+// fabricates telemetry or points by accident.
+function demoSeedEnabled(): boolean {
+  return process.env.ENABLE_DEMO_SEED === "true";
+}
 
 // GET /api/node/status
-// Returns the active Epoch 1 node status, connected fleet devices, daily epoch statistics, and points for the requesting user
+// Returns active node status, connected fleet devices, multi-month epoch statistics, and points for the authenticated user.
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
-  const userId = searchParams.get("userId") || req.headers.get("x-user-id") || null;
-  const userEmail = searchParams.get("userEmail") || req.headers.get("x-user-email") || null;
+  const monthOffset = parseInt(searchParams.get("monthOffset") || "0", 10);
 
-  // Security gate: require active user session
-  if (!userId) {
+  // Identity is derived from the verified Supabase JWT, never from query params.
+  const user = await verifyRequestUser(req);
+  if (!user) {
     return NextResponse.json(
       {
         success: false,
-        error: "Unauthorized: Active authenticated session required to inspect node status.",
+        error: "Unauthorized: A valid authenticated session is required to inspect node status.",
       },
       { status: 401 }
     );
   }
 
+  const { userId, email: userEmail, token } = user;
+
   const state = getFleetState(userId, userEmail);
-  const node = state.grassNode;
+
+  // First-load baseline: if this user has no persisted telemetry and a fresh
+  // in-memory state, seed a realistic demo fleet so the dashboard loads with
+  // data WITHOUT requiring the extension. The extension still updates the same
+  // rows once it starts. Also hydrate the daily chart from the DB after a restart.
+  const memoryFresh =
+    (state.grassNode.uptimeSeconds || 0) === 0 &&
+    state.devices.every((d) => !d.lastPing);
+  try {
+    const existingRows = await fetchUserNodes(token);
+    const dbEmpty = !existingRows || existingRows.length === 0;
+    if (!dbEmpty) {
+      if (memoryFresh) {
+        const persistedDays = await fetchUserDailyStats(token, userId);
+        if (persistedDays && persistedDays.length > 0) {
+          state.dailyEpochStats = persistedDays;
+        }
+      }
+    } else if (demoSeedEnabled()) {
+      // DB has no telemetry yet: ensure memory is seeded, then persist it. This
+      // also covers the case where the in-memory seed ran earlier while the DB
+      // grants were still missing (state.seeded already set, DB still empty).
+      const memoryHasData =
+        (state.grassNode.uptimeSeconds || 0) > 0 ||
+        state.devices.some((d) => d.lastPing > 0);
+      const didSeed = seedDemoState(userId, userEmail);
+      if (didSeed || memoryHasData) {
+        await seedUserBaselineToSupabase({
+          userId,
+          email: userEmail || "",
+          token,
+          state,
+        });
+      }
+    }
+  } catch {
+    // seeding/hydration is best-effort; in-memory state remains authoritative
+  }
+
+  let node = state.grassNode;
+  let devices = state.devices;
   const referrals = state.referralData;
-  const devices = state.devices;
-  const dailyStats = state.dailyEpochStats;
+
+  // Prefer persisted Supabase telemetry so the dashboard and extension stay in sync
+  // across serverless instances. Fall back to the in-memory cache when unavailable.
+  try {
+    const rows = await fetchUserNodes(token);
+    if (rows && rows.length > 0) {
+      devices = rows.map((r: any) => ({
+        deviceId: r.device_id,
+        deviceName: r.device_name || "Chrome Node",
+        deviceType: r.device_type || "extension",
+        ipAddress: r.ip_address || "",
+        ipType: r.ip_type || "residential",
+        networkQuality: Number(r.network_quality) || 0,
+        isConnected: Boolean(r.is_connected),
+        status: r.is_connected ? "Online" : "Offline",
+        uptimeSeconds: Number(r.uptime_seconds) || 0,
+        dataProcessedMB: Number(r.data_processed_mb) || 0,
+        uptimePoints: Number(r.uptime_points) || 0,
+        networkPoints: Number(r.network_points) || 0,
+        totalPoints: Number(r.total_points) || 0,
+        miningRatePerMin: Number(r.mining_rate_per_min) || 0,
+        lastPing: r.last_ping ? new Date(r.last_ping).getTime() : 0,
+        lastSeen: r.is_connected ? "Active now" : "Offline",
+        joinedAt: r.created_at ? new Date(r.created_at).toLocaleDateString() : "Today",
+      }));
+      const primary: any = devices[0];
+      node = {
+        ...state.grassNode,
+        nodeId: primary.deviceId,
+        ipAddress: primary.ipAddress,
+        ipType: primary.ipType,
+        networkQuality: primary.networkQuality,
+        isConnected: primary.isConnected,
+        uptimeSeconds: primary.uptimeSeconds,
+        dataProcessedMB: primary.dataProcessedMB,
+        uptimePoints: primary.uptimePoints,
+        networkPoints: primary.networkPoints,
+        epochEarnings: primary.totalPoints,
+        deviceType: primary.deviceType,
+      };
+    }
+  } catch {
+    // ignore — memory state remains authoritative
+  }
 
   const onlineDevices = devices.filter((d) => d.status === "Online").length;
   const offlineDevices = devices.length - onlineDevices;
@@ -35,37 +130,148 @@ export async function GET(req: Request) {
     devices[0].totalPoints = effectivePoints;
   }
 
-  const referralEarnings =
+  let referralEarnings =
     referrals.tier1Earnings +
     referrals.tier2Earnings +
     referrals.tier3Earnings +
     referrals.milestonePoints;
+  let totalReferrals = referrals.referrals.length;
+  let welcomePoints = 0;
 
-  const totalPoints = Math.round(effectivePoints + referralEarnings);
-  const rank = calculateRank(totalPoints);
+  // Prefer DB-backed referral summary (scales to millions); fall back to memory.
+  // Only prefer the DB when it actually carries data, so a freshly seeded
+  // in-memory referral tree is not overwritten by an empty DB summary.
+  try {
+    const dbRef = await getReferralSummary(token, userId);
+    if (
+      dbRef &&
+      (dbRef.referrals.length > 0 ||
+        dbRef.totalReferralEarnings > 0 ||
+        dbRef.welcomePoints > 0)
+    ) {
+      referralEarnings = dbRef.totalReferralEarnings;
+      totalReferrals = dbRef.referrals.length;
+      welcomePoints = dbRef.welcomePoints || 0;
+    }
+  } catch {
+    // keep memory values
+  }
+
+  let totalPoints = Math.round(effectivePoints + referralEarnings + welcomePoints);
+  let rank = calculateRank(totalPoints);
+
+  // Connection streak (drives the server-side uptime multiplier).
+  let streakDays = 0;
+  try {
+    const prof = await fetchProfileStreak(token, userId);
+    if (prof) streakDays = prof.streakDays;
+  } catch {
+    // streak is best-effort display only
+  }
+
+  // Prefer the authoritative profile totals (owned exclusively by the
+  // record_node_heartbeat RPC) so the dashboard matches the extension 1-to-1.
+  try {
+    const client = userScopedClient(token);
+    const { data: prof } = await client
+      .from("profiles")
+      .select("total_points, rank_name")
+      .eq("id", userId)
+      .maybeSingle();
+    if (prof) {
+      const profTotal = Number(prof.total_points);
+      if (Number.isFinite(profTotal) && profTotal > 0) {
+        totalPoints = Math.round(profTotal);
+        rank = calculateRank(totalPoints);
+      }
+    }
+  } catch {
+    // keep the computed total if the profile read fails
+  }
+
+  // NOTE: `profiles.total_points` / `rank_name` are now owned exclusively by the
+  // SECURITY DEFINER `record_node_heartbeat` RPC (single source of truth). This
+  // read-only status route must NOT write them — API roles only hold column-scoped
+  // UPDATE(wallet_address) on profiles.
 
   // Compute live mining rate
   const qualityFactor = (node.networkQuality || 0) / 100;
   const liveRatePerMin = node.isConnected ? Math.round(1.25 * qualityFactor * 100) / 100 : 0;
 
-  // Synchronize live Day 7 statistics with current points
-  const liveDay = dailyStats.find((d) => d.isLive);
+  // Synchronize live day (e.g. today Nov 27) with active points
+  const liveDay = state.dailyEpochStats.find((d) => d.isLive);
   if (liveDay) {
     liveDay.uptimeHours = Math.round(((node.uptimeSeconds || 0) / 3600) * 10) / 10;
     liveDay.dataMB = Math.round((node.dataProcessedMB || 0) * 10) / 10;
     liveDay.uptimePoints = node.uptimePoints || 0;
     liveDay.bandwidthPoints = node.networkPoints || 0;
+    liveDay.referralPoints = referrals.totalReferralEarnings || 0;
     liveDay.totalPoints = Math.round((effectivePoints + (liveDay.referralPoints || 0)) * 10) / 10;
   }
 
-  // Epoch Daily Statistics calculations
-  const cumulativeEpochPoints = Math.round(dailyStats.reduce((sum, d) => sum + d.totalPoints, 0));
-  const dailyAveragePoints = Math.round(cumulativeEpochPoints / Math.max(1, dailyStats.length));
-  const bestDay = dailyStats.reduce((max, d) => (d.totalPoints > max.totalPoints ? d : max), dailyStats[0]);
+  // Monthly Epoch Statistics generator supporting previous month (Oct), current month (Nov), and next month (Dec)
+  const monthData = generateMonthEpochData(monthOffset, state);
+
+  // Overlay persisted daily_epoch_stats (Postgres = source of truth) onto the
+  // zero-filled month series so the 30-day graph renders real historical + live
+  // per-day bars. Missing days stay 0 (clean 30-bar chart). Never uses serverless
+  // memory for history.
+  try {
+    const epochForMonth = monthOffset === 0 ? 1 : monthOffset < 0 ? 0 : 2;
+    const client = userScopedClient(token);
+    const { data: dayRows } = await client
+      .from("daily_epoch_stats")
+      .select(
+        "day_number, uptime_hours, data_mb, uptime_points, bandwidth_points, referral_points, total_points, is_live"
+      )
+      .eq("user_id", userId)
+      .eq("epoch", epochForMonth);
+    if (dayRows && dayRows.length > 0) {
+      const byDay = new Map<number, (typeof dayRows)[number]>();
+      for (const r of dayRows) byDay.set(Number(r.day_number), r);
+      monthData.dailyStats = monthData.dailyStats.map((d) => {
+        const r = byDay.get(d.dayNumber);
+        if (!r) return d;
+        return {
+          ...d,
+          uptimeHours: Number(r.uptime_hours) || 0,
+          dataMB: Number(r.data_mb) || 0,
+          uptimePoints: Number(r.uptime_points) || 0,
+          bandwidthPoints: Number(r.bandwidth_points) || 0,
+          referralPoints: Number(r.referral_points) || 0,
+          totalPoints: Number(r.total_points) || 0,
+          isLive: Boolean(r.is_live) || d.isLive,
+          isUpcoming: false,
+        };
+      });
+      monthData.cumulativeEpochPoints = Math.round(
+        monthData.dailyStats.reduce((s, d) => s + (d.totalPoints || 0), 0)
+      );
+      const activeDays =
+        monthOffset < 0 ? monthData.totalDays : monthOffset === 0 ? monthData.currentDay : 0;
+      monthData.dailyAveragePoints = Math.round(
+        monthData.cumulativeEpochPoints / Math.max(1, activeDays)
+      );
+      const best = monthData.dailyStats
+        .filter((d) => !d.isUpcoming)
+        .reduce((m, d) => (d.totalPoints > m.totalPoints ? d : m), monthData.dailyStats[0]);
+      if (best) {
+        monthData.bestDay = {
+          dayNumber: best.dayNumber,
+          date: best.date,
+          totalPoints: best.totalPoints,
+        };
+      }
+    }
+  } catch {
+    // keep the zero-filled series if the DB read fails
+  }
+
+  const todayPoints = monthData.dailyStats.find((d) => d.isLive)?.totalPoints ?? 0;
 
   return NextResponse.json({
     success: true,
-    epoch: 1, // Epoch 1 (Genesis)
+    epoch: monthData.epochNumber,
     node,
     fleet: {
       totalDevices: devices.length,
@@ -79,24 +285,23 @@ export async function GET(req: Request) {
       qualityFactor,
       currentMiningRatePerMin: liveRatePerMin,
     },
-    epochDailyStats: {
-      epochNumber: 1,
-      currentDay: 7,
-      totalDays: 30,
-      cumulativeEpochPoints,
-      dailyAveragePoints,
-      bestDay: {
-        dayNumber: bestDay?.dayNumber || 1,
-        date: bestDay?.date || "Nov 18",
-        totalPoints: bestDay?.totalPoints || 0,
-      },
-      dailyStats,
-    },
+    selectedMonth: monthData,
+    availableMonths: [
+      { offset: -1, key: "2026-10", name: "October 2026", badge: "Epoch 0 (Archived)", status: "archived" },
+      { offset: 0, key: "2026-11", name: "November 2026", badge: "Epoch 1 (Live)", status: "active" },
+      { offset: 1, key: "2026-12", name: "December 2026", badge: "Epoch 2 (Upcoming)", status: "upcoming" },
+    ],
+    epochDailyStats: monthData,
     totalPoints,
+    todayPoints,
     rank,
+    streak: {
+      days: streakDays,
+      multiplier: streakDays >= 7 ? 1.2 : streakDays >= 3 ? 1.1 : 1.0,
+    },
     referralSummary: {
-      totalReferrals: referrals.referrals.length,
-      totalReferralEarnings: referrals.totalReferralEarnings,
+      totalReferrals,
+      totalReferralEarnings: referralEarnings,
     },
     timestamp: Date.now(),
   });

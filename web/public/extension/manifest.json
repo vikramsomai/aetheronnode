@@ -16,8 +16,7 @@
   },
   "permissions": [
     "storage",
-    "alarms",
-    "scripting"
+    "alarms"
   ],
   "content_scripts": [
     {

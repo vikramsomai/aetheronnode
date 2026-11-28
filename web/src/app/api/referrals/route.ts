@@ -4,28 +4,29 @@ import {
   addReferral,
   registerReferee,
   cascadeRefereeYield,
+  linkNewUserReferral,
 } from "@/lib/nodeStore";
 import { syncReferralToSupabase } from "@/lib/supabase";
+import { verifyRequestUser } from "@/lib/auth";
+import { getReferralSummary, linkSignup } from "@/lib/referrals";
 
 // GET /api/referrals
-// Returns the 3-Tier Aetheron Referral tree, stats, and milestone bonuses for the active user
+// Returns the 3-Tier Aetheron Referral tree, stats, and milestone bonuses for the authenticated user.
 export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const userId = searchParams.get("userId") || req.headers.get("x-user-id") || null;
-  const userEmail = searchParams.get("userEmail") || req.headers.get("x-user-email") || null;
-
-  // Security gate: require active user session
-  if (!userId) {
+  const user = await verifyRequestUser(req);
+  if (!user) {
     return NextResponse.json(
       {
         success: false,
-        error: "Unauthorized: Active authenticated session required to inspect referral tree.",
+        error: "Unauthorized: A valid authenticated session is required to inspect the referral tree.",
       },
       { status: 401 }
     );
   }
 
-  const data = getReferralData(userId, userEmail);
+  // Prefer the database-backed summary (scales to millions); fall back to memory.
+  const dbSummary = await getReferralSummary(user.token, user.userId);
+  const data = dbSummary ?? getReferralData(user.userId, user.email);
   return NextResponse.json({
     success: true,
     data,
@@ -43,33 +44,62 @@ export async function GET(req: Request) {
 }
 
 // POST /api/referrals
-// Handles referee registration and interactive 3-tier point cascade simulations
+// Handles referee registration and 3-tier point cascade. Identity comes from the JWT.
 export async function POST(req: Request) {
+  let body: any;
   try {
-    const body = await req.json();
-    const action = body.action || "add";
-    const userId = body.userId || null;
-    const userEmail = body.userEmail || null;
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ success: false, error: "Invalid JSON body." }, { status: 400 });
+  }
 
-    if (!userId) {
-      return NextResponse.json(
-        { success: false, error: "Unauthorized: Active user session required for referral operations." },
-        { status: 401 }
-      );
+  const user = await verifyRequestUser(req);
+  if (!user) {
+    return NextResponse.json(
+      { success: false, error: "Unauthorized: A valid authenticated session is required." },
+      { status: 401 }
+    );
+  }
+  const { userId, email: userEmail, token } = user;
+  const action = body.action || "add";
+
+  try {
+    // 0. Signup Referral Linking (called on user creation). The parent is resolved
+    //    only from the supplied referral code — never from a global "last active" user.
+    if (action === "link_signup") {
+      const { code } = body;
+      if (!code) {
+        return NextResponse.json(
+          { success: false, error: "Referral code required" },
+          { status: 400 }
+        );
+      }
+      // Scalable path: resolve parent by code + create 3-tier edges in Postgres.
+      const dbParent = await linkSignup(token, userId, String(code));
+      if (dbParent) {
+        return NextResponse.json({ success: true, action: "link_signup", linked: { success: true, parentUserId: dbParent } });
+      }
+      // Fallback to in-memory engine (dev / table not migrated yet).
+      const linked = linkNewUserReferral({
+        newUserId: userId,
+        newUserEmail: user.email || userEmail || "",
+        referralCode: String(code),
+      });
+      return NextResponse.json({ success: true, action: "link_signup", linked });
     }
 
-    // 1. Interactive 3-Tier Point Cascade Simulation
+    // 1. 3-Tier Point Cascade
     if (action === "cascade" || action === "simulate_cascade") {
       const { refereeId, addedHours = 5, addedMB = 20 } = body;
       if (!refereeId) {
         return NextResponse.json(
-          { success: false, error: "refereeId is required for cascade simulation" },
+          { success: false, error: "refereeId is required for cascade" },
           { status: 400 }
         );
       }
 
       const result = cascadeRefereeYield(
-        refereeId,
+        String(refereeId),
         Number(addedHours),
         Number(addedMB),
         userId
@@ -92,6 +122,7 @@ export async function POST(req: Request) {
           pointsContributed: result.referee.pointsContributed,
           uptimeHours: result.referee.uptimeHours,
           status: result.referee.status,
+          token,
         }).catch(() => {});
       }
 
@@ -135,31 +166,24 @@ export async function POST(req: Request) {
           pointsContributed: newRef.pointsContributed,
           uptimeHours: newRef.uptimeHours,
           status: newRef.status,
+          token,
         }).catch(() => {});
       }
 
-      return NextResponse.json({
-        success: true,
-        action: "register",
-        data: updated,
-      });
+      return NextResponse.json({ success: true, action: "register", data: updated });
     }
 
     // 3. Fallback / Standard Referee addition
     const { email, code } = body;
     if (!email) {
-      return NextResponse.json(
-        { success: false, error: "Email required" },
-        { status: 400 }
-      );
+      return NextResponse.json({ success: false, error: "Email required" }, { status: 400 });
     }
     const updated = addReferral(email, code || "AETH-VIP99", userId);
     return NextResponse.json({ success: true, action: "add", data: updated });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to process referral" },
+      { success: false, error: error?.message || "Failed to process referral" },
       { status: 500 }
     );
   }
 }
-

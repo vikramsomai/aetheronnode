@@ -1,17 +1,60 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Shield, Bell, User, Monitor, CheckCircle2, Sliders, Wifi } from "lucide-react";
+import { authedFetch } from "@/lib/clientFetch";
+
+const SETTINGS_KEY = "aetheron_node_settings";
 
 export default function SettingsPage() {
   const [bandwidthLimit, setBandwidthLimit] = useState("unlimited");
   const [autoSync, setAutoSync] = useState(true);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  const handleSave = () => {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+  // Load persisted settings: authoritative source is Supabase `profiles.settings`,
+  // with localStorage as an instant cache/fallback.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed.bandwidthLimit) setBandwidthLimit(parsed.bandwidthLimit);
+        if (typeof parsed.autoSync === "boolean") setAutoSync(parsed.autoSync);
+      }
+    } catch {}
+
+    authedFetch("/api/profile")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const s = data?.profile?.settings;
+        if (s && typeof s === "object") {
+          if (s.bandwidthLimit) setBandwidthLimit(s.bandwidthLimit);
+          if (typeof s.autoSync === "boolean") setAutoSync(s.autoSync);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSave = async () => {
+    const settings = { bandwidthLimit, autoSync };
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch {}
+    setSaving(true);
+    try {
+      await authedFetch("/api/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ settings }),
+      });
+    } catch {
+      // offline: localStorage cache still holds the settings
+    } finally {
+      setSaving(false);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    }
   };
 
   return (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Users,
   Copy,
@@ -17,9 +17,12 @@ import {
   Info,
   Check,
   ChevronDown,
+  Share2,
+  Send,
 } from "lucide-react";
 import { TierCard } from "@/components/TierCard";
 import { supabase } from "@/lib/supabase";
+import { authedFetch } from "@/lib/clientFetch";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 
 export interface RefereeNode {
@@ -58,16 +61,6 @@ export default function RewardsPage() {
   const [loading, setLoading] = useState(true);
   const [filterTier, setFilterTier] = useState<"all" | 1 | 2 | 3>("all");
 
-  // Cascade Simulator state
-  const [selectedRefereeId, setSelectedRefereeId] = useState<string>("");
-  const [simHours, setSimHours] = useState<number>(10);
-  const [simMB, setSimMB] = useState<number>(45);
-  const [simulating, setSimulating] = useState(false);
-  const [cascadeFeedback, setCascadeFeedback] = useState<{
-    message: string;
-    type: "success" | "milestone";
-  } | null>(null);
-
   // New Referee Registration Modal
   const [showAddModal, setShowAddModal] = useState(false);
   const [newEmail, setNewEmail] = useState("");
@@ -75,23 +68,22 @@ export default function RewardsPage() {
   const [newParentId, setNewParentId] = useState<string>("");
   const [registering, setRegistering] = useState(false);
 
-  const fetchReferrals = async (activeUser?: SupabaseUser | null) => {
-    const u = activeUser !== undefined ? activeUser : user;
+  const userRef = useRef<SupabaseUser | null>(null);
+  userRef.current = user;
+
+  const fetchReferrals = useCallback(async (activeUser?: SupabaseUser | null) => {
+    const u = activeUser || userRef.current;
     if (!u) {
       setLoading(false);
       return;
     }
 
     try {
-      const params = `?userId=${u.id}&userEmail=${encodeURIComponent(u.email || "")}`;
-      const res = await fetch(`/api/referrals${params}`);
+      const res = await authedFetch(`/api/referrals`);
       if (res.ok) {
         const json = await res.json();
         if (json.data) {
           setReferralData(json.data);
-          if (json.data.referrals?.length > 0) {
-            setSelectedRefereeId((prev) => prev || json.data.referrals[0].id);
-          }
         }
       }
     } catch (err: any) {
@@ -99,7 +91,7 @@ export default function RewardsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -109,6 +101,7 @@ export default function RewardsPage() {
       const u = session?.user || null;
       setUser(u);
       if (u) fetchReferrals(u);
+      else setLoading(false);
     });
 
     const {
@@ -116,15 +109,18 @@ export default function RewardsPage() {
     } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!isMounted) return;
       const u = session?.user || null;
-      setUser(u);
-      if (u) fetchReferrals(u);
+      if (u?.id !== userRef.current?.id) {
+        setUser(u);
+        if (u) fetchReferrals(u);
+        else setLoading(false);
+      }
     });
 
     return () => {
       isMounted = false;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [fetchReferrals]);
 
   const referralCode = referralData?.referralCode || "AETH-VIP99";
   const referralLink =
@@ -136,6 +132,21 @@ export default function RewardsPage() {
     navigator.clipboard.writeText(referralLink);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const shareText =
+    "I'm earning Aether Points for my residential uptime with the Aetheron Node. Join me:";
+  const shareX = () => {
+    const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(
+      shareText
+    )}&url=${encodeURIComponent(referralLink)}`;
+    window.open(url, "_blank", "noopener,noreferrer,width=600,height=480");
+  };
+  const shareTelegram = () => {
+    const url = `https://t.me/share/url?url=${encodeURIComponent(
+      referralLink
+    )}&text=${encodeURIComponent(shareText)}`;
+    window.open(url, "_blank", "noopener,noreferrer,width=600,height=480");
   };
 
   const tier1Count = referralData?.tier1Count ?? 0;
@@ -152,65 +163,20 @@ export default function RewardsPage() {
     tier1Earnings + tier2Earnings + tier3Earnings + milestonePoints
   );
 
-  // Run point cascade simulation
-  const handleSimulateCascade = async (refId: string, hours: number, mb: number) => {
-    setSimulating(true);
-    setCascadeFeedback(null);
-    try {
-      const res = await fetch("/api/referrals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "cascade",
-          refereeId: refId,
-          addedHours: hours,
-          addedMB: mb,
-          userId: user?.id,
-          userEmail: user?.email,
-        }),
-      });
-      const json = await res.json();
-      if (json.success && json.data) {
-        setReferralData(json.data);
-        const refName = json.referee?.email || "Referee";
-        const rateStr = json.referee?.tier === 1 ? "20% (Tier 1)" : json.referee?.tier === 2 ? "10% (Tier 2)" : "5% (Tier 3)";
-        
-        if (json.milestoneTriggered) {
-          setCascadeFeedback({
-            message: `🎉 Milestone Achieved! ${refName} reached 100+ hours! Operator awarded +2,500 pts bonus, and ${rateStr} commission (+${json.commissionCut} pts) added to your Epoch 1 balance!`,
-            type: "milestone",
-          });
-        } else {
-          setCascadeFeedback({
-            message: `✓ Point Cascade Propagated: ${refName} mined ${hours}h & ${mb}MB. Awarded ${rateStr} commission (+${json.commissionCut} pts) credited directly to your account.`,
-            type: "success",
-          });
-        }
-      }
-    } catch (err: any) {
-      console.error("Cascade simulation failed:", err);
-    } finally {
-      setSimulating(false);
-    }
-  };
-
   // Register a new referee into the 3-Tier Lineage
   const handleRegisterReferee = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newEmail.trim()) return;
     setRegistering(true);
     try {
-      const res = await fetch("/api/referrals", {
+      const res = await authedFetch("/api/referrals", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "register",
           email: newEmail.trim(),
           tier: newTier,
           parentRefereeId: newTier > 1 ? newParentId : null,
           code: referralCode,
-          userId: user?.id,
-          userEmail: user?.email,
         }),
       });
       const json = await res.json();
@@ -220,10 +186,6 @@ export default function RewardsPage() {
         setNewEmail("");
         setNewTier(1);
         setNewParentId("");
-        setCascadeFeedback({
-          message: `✓ New operator registered at Tier ${newTier} under ${newTier === 1 ? "You (Operator)" : "network parent"}. Commission routing active.`,
-          type: "success",
-        });
       }
     } catch (err) {
       console.error("Registration failed:", err);
@@ -244,7 +206,7 @@ export default function RewardsPage() {
       rate: "20%",
       count: tier1Count,
       earnings: (tier1Earnings ?? 0).toFixed(1),
-      desc: "Earn 20% of all node points mined by operators who register via your personal link.",
+      desc: "Earn 20% of all node points earned by operators who register via your personal link.",
     },
     {
       tier: "Tier 2: Sub-Network",
@@ -316,6 +278,37 @@ export default function RewardsPage() {
         </div>
       </div>
 
+      {/* Social Share Card */}
+      <div className="p-5 sm:p-6 rounded-2xl bg-[#111613] border border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-[#26c764]/10 border border-[#26c764]/20 text-[#26c764]">
+            <Share2 size={18} />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-white">Share your referral link</h3>
+            <p className="text-xs text-[#849389] mt-0.5">
+              Invite operators to earn the two-sided +1,000 pt welcome boost after 24h uptime.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <button
+            onClick={shareX}
+            className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-black/40 border border-white/10 hover:border-[#26c764]/40 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+          >
+            <Share2 size={14} className="text-[#26c764]" />
+            Share on X
+          </button>
+          <button
+            onClick={shareTelegram}
+            className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-black/40 border border-white/10 hover:border-[#26c764]/40 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+          >
+            <Send size={14} className="text-[#26c764]" />
+            Telegram
+          </button>
+        </div>
+      </div>
+
       {/* 3-Tier Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {tiers.map((t, idx) => (
@@ -355,7 +348,7 @@ export default function RewardsPage() {
               <span className="text-xs font-mono text-[#26c764] font-bold">20% Cut</span>
             </div>
             <p className="text-[11px] text-[#849389] leading-relaxed">
-              Invited directly by you. When their node mines 100 points, the network mints 20 bonus points credited to your balance without deducting from theirs.
+              Invited directly by you. When their node earns 100 points, the network credits 20 bonus points to your balance without deducting from theirs.
             </p>
             <div className="text-[10px] font-mono text-white/50 bg-black/40 px-2 py-1 rounded">
               P_comm = 0.20 × Points_uptime
@@ -368,7 +361,7 @@ export default function RewardsPage() {
               <span className="text-xs font-mono text-[#26c764] font-bold">10% Cut</span>
             </div>
             <p className="text-[11px] text-[#849389] leading-relaxed">
-              Invited by your Tier 1 members. When they mine 100 points, their direct referrer earns 20 points, and you earn an additional 10 points.
+              Invited by your Tier 1 members. When they earn 100 points, their direct referrer earns 20 points, and you earn an additional 10 points.
             </p>
             <div className="text-[10px] font-mono text-white/50 bg-black/40 px-2 py-1 rounded">
               P_comm = 0.10 × Points_uptime
@@ -387,108 +380,6 @@ export default function RewardsPage() {
               P_comm = 0.05 × Points_uptime
             </div>
           </div>
-        </div>
-      </div>
-
-      {/* Interactive 3-Tier Point Cascade Simulator */}
-      <div className="p-6 rounded-2xl bg-[#111613] border border-white/[0.08] space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="space-y-0.5">
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <Zap size={16} className="text-[#26c764]" />
-              Live 3-Tier Cascade Simulator & Commission Trigger
-            </h3>
-            <p className="text-xs text-[#849389]">
-              Simulate referee node activity to test real-time 20% / 10% / 5% commission propagation and 100-hour milestone bonuses.
-            </p>
-          </div>
-          <span className="text-xs font-mono font-bold text-[#26c764]">
-            +{(totalReferralEarnings ?? 0).toLocaleString()} pts Total Harvest
-          </span>
-        </div>
-
-        {cascadeFeedback && (
-          <div
-            className={`p-3.5 rounded-xl border text-xs flex items-center gap-2.5 transition-all ${
-              cascadeFeedback.type === "milestone"
-                ? "bg-[#26c764]/10 border-[#26c764]/30 text-[#26c764]"
-                : "bg-white/5 border-white/10 text-white"
-            }`}
-          >
-            <Sparkles size={16} className="text-[#26c764] shrink-0" />
-            <span className="leading-relaxed">{cascadeFeedback.message}</span>
-          </div>
-        )}
-
-        <div className="p-4 rounded-xl bg-black/30 border border-white/5 grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-          <div className="space-y-1.5 md:col-span-2">
-            <label className="text-[11px] font-semibold text-[#849389]">Select Referee Node</label>
-            <select
-              value={selectedRefereeId}
-              onChange={(e) => setSelectedRefereeId(e.target.value)}
-              aria-label="Select referee node for simulation"
-              className="w-full px-3 py-2 rounded-lg bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-[#26c764]"
-            >
-              {referralsList.map((ref) => (
-                <option key={ref.id} value={ref.id}>
-                  {ref.email} &bull; Tier {ref.tier} &bull; {ref.uptimeHours ?? 0}h ({ref.status || "Active"})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-[11px] font-semibold text-[#849389]">Mining Hours</label>
-            <input
-              type="number"
-              min={1}
-              max={100}
-              value={simHours}
-              onChange={(e) => setSimHours(Number(e.target.value))}
-              className="w-full px-3 py-2 rounded-lg bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-[#26c764]"
-            />
-          </div>
-
-          <div>
-            <button
-              onClick={() => handleSimulateCascade(selectedRefereeId, simHours, simMB)}
-              disabled={simulating || !selectedRefereeId}
-              className="w-full py-2.5 px-4 rounded-lg bg-[#26c764] hover:bg-[#2fe072] text-[#041007] font-bold text-xs flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
-            >
-              {simulating ? (
-                <div className="w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <Play size={13} fill="currentColor" />
-              )}
-              Trigger Cascade
-            </button>
-          </div>
-        </div>
-
-        {/* Quick simulation buttons */}
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <span className="text-[11px] text-[#849389]">Quick Triggers:</span>
-          <button
-            onClick={() => handleSimulateCascade(selectedRefereeId, 5, 20)}
-            disabled={simulating || !selectedRefereeId}
-            className="px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-mono text-white transition-colors"
-          >
-            +5 hrs (+375 pts base)
-          </button>
-          <button
-            onClick={() => handleSimulateCascade(selectedRefereeId, 15, 80)}
-            disabled={simulating || !selectedRefereeId}
-            className="px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-mono text-white transition-colors"
-          >
-            +15 hrs (+1,245 pts base)
-          </button>
-          <button
-            onClick={() => handleSimulateCascade(selectedRefereeId, 40, 200)}
-            disabled={simulating || !selectedRefereeId}
-            className="px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-mono text-white transition-colors"
-          >
-            +40 hrs (Unlock 100h Milestone)
-          </button>
         </div>
       </div>
 
@@ -594,7 +485,6 @@ export default function RewardsPage() {
                   <th className="px-6 py-3.5">100h Milestone</th>
                   <th className="px-6 py-3.5">Status</th>
                   <th className="px-6 py-3.5 text-right">Commission to You</th>
-                  <th className="px-6 py-3.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06] text-xs">
@@ -657,16 +547,6 @@ export default function RewardsPage() {
                       </td>
                       <td className="px-6 py-3.5 text-right font-bold text-[#26c764] font-mono">
                         +{ptsContr.toFixed(1)} pts
-                      </td>
-                      <td className="px-6 py-3.5 text-right">
-                        <button
-                          onClick={() => handleSimulateCascade(ref.id, 5, 20)}
-                          disabled={simulating}
-                          title="Simulate 5 hours mining on this node"
-                          className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-mono text-white transition-colors"
-                        >
-                          +5h Mined
-                        </button>
                       </td>
                     </tr>
                   );

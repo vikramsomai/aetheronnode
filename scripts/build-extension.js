@@ -43,9 +43,10 @@ const requiredFiles = [
   "content.js",
   "popup.html",
   "popup.js",
-  "icons/icon16.png",
-  "icons/icon48.png",
-  "icons/icon128.png",
+  "icons/icon-16.png",
+  "icons/icon-32.png",
+  "icons/icon-48.png",
+  "icons/icon-128.png",
 ];
 
 for (const rel of requiredFiles) {
@@ -61,21 +62,143 @@ for (const rel of requiredFiles) {
 // 3. Security & Policy Check
 console.log(`\n[3/5] Running Security & Chrome Policy Checks...`);
 
-// Check background script doesn't contain eval
-const bgCode = fs.readFileSync(path.join(EXT_DIR, "background.js"), "utf-8");
-if (bgCode.includes("eval(") || bgCode.includes("Function(")) {
-  console.error("❌ Security violation: eval/Function constructor found in background.js!");
-  process.exit(1);
+// Blue Argon (no remote code): scan EVERY extension/*.js for eval / new Function,
+// and popup.html for any external <script src="http(s)://...">. Remote/dynamically
+// fetched code is forbidden in MV3 and is a hard store rejection.
+const jsAudits = fs
+  .readdirSync(EXT_DIR)
+  .filter((f) => f.endsWith(".js"))
+  .map((f) => ({ file: f, code: fs.readFileSync(path.join(EXT_DIR, f), "utf-8") }));
+for (const { file, code } of jsAudits) {
+  if (/\beval\s*\(/.test(code) || /\bnew\s+Function\s*\(/.test(code) || /\bFunction\s*\(/.test(code)) {
+    console.error(`❌ Blue Argon violation: eval/Function constructor found in ${file}!`);
+    process.exit(1);
+  }
 }
+const bgCode = fs.readFileSync(path.join(EXT_DIR, "background.js"), "utf-8");
 
-// Check popup HTML doesn't contain inline event handlers
+// Check popup HTML doesn't contain inline event handlers or external scripts.
 const popupHtml = fs.readFileSync(path.join(EXT_DIR, "popup.html"), "utf-8");
 if (/onclick\s*=/i.test(popupHtml) || /onload\s*=/i.test(popupHtml)) {
   console.error("❌ Policy violation: Inline event handlers found in popup.html!");
   process.exit(1);
 }
-console.log("  ✓ No dangerous eval/Function constructors found");
-console.log("  ✓ No inline event handlers in popup HTML (CSP compliant)");
+const externalScript = popupHtml.match(
+  /<script[^>]+src\s*=\s*["']https?:\/\/[^"']+["']/i
+);
+if (externalScript) {
+  console.error(`❌ Blue Argon violation: external <script> in popup.html: ${externalScript[0]}`);
+  process.exit(1);
+}
+console.log("  ✓ No eval/Function constructors in any extension JS (Blue Argon)");
+console.log("  ✓ No external <script> or inline event handlers in popup HTML (CSP compliant)");
+
+// MV3 keepalive: the "alarms" permission was removed for least-privilege review,
+// so background.js must keep the worker alive with a self-rescheduling setTimeout
+// loop, must NOT reference chrome.alarms, and must NOT use a setInterval ticker.
+if (/chrome\.alarms/.test(bgCode)) {
+  console.error("❌ MV3 violation: background.js still references chrome.alarms (permission removed)!");
+  process.exit(1);
+}
+if (!/setTimeout\s*\(/.test(bgCode)) {
+  console.error("❌ MV3 violation: background.js must use a setTimeout keepalive loop!");
+  process.exit(1);
+}
+if (/setInterval\s*\(/.test(bgCode)) {
+  console.error("❌ MV3 violation: setInterval found in background.js (unreliable in service workers)!");
+  process.exit(1);
+}
+console.log("  ✓ MV3 keepalive via setTimeout loop (no alarms, no setInterval)");
+
+// Host-permission lock: only the production portal + Supabase auth are allowed.
+// Reject localhost / vercel / staging / broad <all_urls> so the extension cannot
+// be pointed at an untrusted endpoint.
+const allowedHostSuffixes = [".aetheronnode.com", "aetheronnode.com", ".supabase.co"];
+const hostPerms = Array.isArray(manifest.host_permissions) ? manifest.host_permissions : [];
+for (const hp of hostPerms) {
+  if (hp === "<all_urls>" || hp.includes("*://*")) {
+    console.error(`❌ Policy violation: broad host permission '${hp}' is not allowed!`);
+    process.exit(1);
+  }
+  if (/localhost|127\.0\.0\.1|vercel\.app|staging/i.test(hp)) {
+    console.error(`❌ Policy violation: non-production host permission '${hp}' is not allowed!`);
+    process.exit(1);
+  }
+  const m = hp.match(/^https:\/\/([^/]+)/);
+  if (!m) {
+    console.error(`❌ Policy violation: host permission '${hp}' must be https:// and scoped!`);
+    process.exit(1);
+  }
+  const host = m[1].replace(/^\*/, "");
+  if (!allowedHostSuffixes.some((s) => host === s.replace(/^\*/, "") || host.endsWith(s))) {
+    console.error(`❌ Policy violation: host permission '${hp}' is not in the allowed allowlist!`);
+    process.exit(1);
+  }
+}
+// content_scripts matches must obey the same lock.
+for (const cs of manifest.content_scripts || []) {
+  for (const match of cs.matches || []) {
+    if (/localhost|127\.0\.0\.1|vercel\.app|staging|<all_urls>/i.test(match)) {
+      console.error(`❌ Policy violation: content script match '${match}' is not production-locked!`);
+      process.exit(1);
+    }
+  }
+}
+console.log("  ✓ Host permissions locked to aetheronnode.com + supabase.co");
+
+// Purple Potassium guard: every declared permission must be actively used in code.
+// Chrome Web Store rejects manifests that request permissions the extension never
+// calls. We read every extension/*.js and require >=1 matching API call per permission.
+const jsFiles = fs
+  .readdirSync(EXT_DIR)
+  .filter((f) => f.endsWith(".js"))
+  .map((f) => fs.readFileSync(path.join(EXT_DIR, f), "utf-8"));
+const allJs = jsFiles.join("\n");
+
+// Map a manifest permission to the API token(s) that prove it is used. Most are
+// chrome.<permission>; a few use a different namespace or a web platform API.
+function permissionApiTokens(perm) {
+  const map = {
+    storage: ["chrome.storage"],
+    tabs: ["chrome.tabs"],
+    alarms: ["chrome.alarms"],
+    scripting: ["chrome.scripting"],
+    webRequest: ["chrome.webRequest"],
+    declarativeNetRequest: ["chrome.declarativeNetRequest"],
+    identity: ["chrome.identity"],
+    notifications: ["chrome.notifications"],
+    cookies: ["chrome.cookies"],
+    downloads: ["chrome.downloads"],
+    bookmarks: ["chrome.bookmarks"],
+    history: ["chrome.history"],
+    geolocation: ["navigator.geolocation"],
+    clipboardRead: ["navigator.clipboard"],
+    clipboardWrite: ["navigator.clipboard"],
+    activeTab: [], // manifest-only grant; enables per-tab access, no direct API call
+  };
+  return map[perm] || [`chrome.${perm}`];
+}
+
+const declaredPerms = Array.isArray(manifest.permissions) ? manifest.permissions : [];
+const unusedPerms = [];
+for (const perm of declaredPerms) {
+  const tokens = permissionApiTokens(perm);
+  if (tokens.length === 0) continue; // manifest-only permission (e.g. activeTab)
+  const used = tokens.some((tok) => allJs.includes(tok + ".") || allJs.includes(tok + " "));
+  if (!used) unusedPerms.push(perm);
+}
+if (unusedPerms.length > 0) {
+  console.error(
+    `❌ Purple Potassium violation: unused permission(s) declared but never called in code: ${unusedPerms.join(
+      ", "
+    )}`
+  );
+  console.error("   Remove them from manifest.json permissions, or wire up the API in extension/*.js.");
+  process.exit(1);
+}
+console.log(
+  `  ✓ All ${declaredPerms.length} permissions actively used in code (${declaredPerms.join(", ") || "none"})`
+);
 console.log("  ✓ Least-privilege permissions audited");
 
 // 4. Create Output Directory
@@ -110,6 +233,32 @@ if (!fs.existsSync(zipFilePath)) {
 }
 
 const zipStat = fs.statSync(zipFilePath);
+if (zipStat.size === 0) {
+  console.error("❌ Zip archive is empty!");
+  process.exit(1);
+}
+
+// Verify the archive actually contains manifest.json at its root (not nested in a
+// subfolder), which is required for Chrome to load the unpacked package.
+try {
+  const listing = execSync(
+    `powershell -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; ` +
+      `[System.IO.Compression.ZipFile]::OpenRead('${zipFilePath}').Entries | ` +
+      `ForEach-Object { $_.FullName }"`,
+    { encoding: "utf-8" }
+  );
+  const entries = listing.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  if (!entries.includes("manifest.json")) {
+    console.error("❌ Zip verification failed: manifest.json not found at archive root!");
+    console.error(`   Entries: ${entries.join(", ")}`);
+    process.exit(1);
+  }
+  console.log(`  ✓ Archive verified: manifest.json present at root (${entries.length} entries)`);
+} catch (e) {
+  console.error("❌ Failed to verify ZIP contents:", e.message);
+  process.exit(1);
+}
+
 console.log(`\n🎉 Production Build Complete!`);
 console.log(`-------------------------------------------------`);
 console.log(`  Package: ${zipFileName}`);

@@ -2,12 +2,11 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Network, Mail, Lock, ArrowRight, Loader2 } from "lucide-react";
 import { signInWithEmail, signInWithGoogle, supabase } from "@/lib/supabase";
+import { goToDashboard } from "@/lib/appUrl";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -16,7 +15,7 @@ export default function LoginPage() {
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user) {
-        router.push("/dashboard");
+        goToDashboard();
       }
     });
 
@@ -24,12 +23,12 @@ export default function LoginPage() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
-        router.push("/dashboard");
+        goToDashboard();
       }
     });
 
     return () => subscription.unsubscribe();
-  }, [router]);
+  }, []);
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,7 +37,7 @@ export default function LoginPage() {
 
     try {
       await signInWithEmail(email, password);
-      router.push("/dashboard");
+      goToDashboard();
     } catch (err: any) {
       setError(err.message || "Invalid credentials or account not found.");
       setLoading(false);
@@ -60,9 +59,11 @@ export default function LoginPage() {
     <div className="min-h-screen bg-[#090c0a] flex flex-col items-center justify-center relative overflow-hidden p-4">
       <div className="w-full max-w-md p-8 rounded-2xl bg-[#111613] border border-white/[0.08] relative z-10">
         <div className="flex flex-col items-center mb-8">
-          <div className="w-12 h-12 rounded-xl bg-[#26c764] flex items-center justify-center text-[#041007] font-bold text-xl mb-4">
-            Æ
-          </div>
+          <img 
+            src="/logo.svg" 
+            alt="Aetheron Protocol" 
+            className="w-12 h-12 rounded-xl object-contain mb-4"
+          />
           <h1 className="text-xl font-bold tracking-tight text-white">Aetheron Protocol</h1>
           <p className="text-[#849389] text-xs text-center mt-1">
             Sign in with Supabase to access your DePIN bandwidth node and reward dashboard.

@@ -17,9 +17,15 @@ import {
   Layers,
   Key
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { 
+  supabase, 
+  getPermanentWallet, 
+  saveWalletPermanently, 
+  disconnectWalletPermanently 
+} from "@/lib/supabase";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 import { WalletConnectModal } from "@/components/WalletConnectModal";
+import { authedFetch } from "@/lib/clientFetch";
 
 export default function ProfilePage() {
   const [user, setUser] = useState<SupabaseUser | null>(null);
@@ -30,45 +36,75 @@ export default function ProfilePage() {
   const [copiedKey, setCopiedKey] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [nodeData, setNodeData] = useState<any>(null);
+  const [profile, setProfile] = useState<any>(null);
 
   useEffect(() => {
+    let isMounted = true;
+
     const fetchProfileNode = (u: SupabaseUser | null) => {
       if (!u) return;
-      fetch(`/api/node/status?userId=${u.id}&userEmail=${encodeURIComponent(u.email || "")}`)
+      authedFetch(`/api/node/status`)
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
-          if (data) setNodeData(data);
+          if (isMounted && data) setNodeData(data);
+        })
+        .catch(() => {});
+      authedFetch(`/api/profile`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (isMounted && data?.profile) setProfile(data.profile);
         })
         .catch(() => {});
     };
 
     supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!isMounted) return;
       const u = session?.user || null;
       setUser(u);
       setSession(session);
       fetchProfileNode(u);
+      if (u) {
+        getPermanentWallet(u.id).then((w) => {
+          if (isMounted && w) setWallet(w);
+        });
+      }
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!isMounted) return;
       const u = session?.user || null;
-      setUser(u);
+      setUser((prev) => {
+        if (prev?.id !== u?.id) {
+          fetchProfileNode(u);
+          if (u) {
+            getPermanentWallet(u.id).then((w) => {
+              if (isMounted && w) setWallet(w);
+            });
+          }
+          return u;
+        }
+        return prev;
+      });
       setSession(session);
-      fetchProfileNode(u);
     });
 
-    const saved = localStorage.getItem("aetheron_wallet") || localStorage.getItem("grass_connected_wallet");
-    if (saved) {
-      try {
-        setWallet(JSON.parse(saved));
-      } catch (e) {}
-    }
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      getPermanentWallet(session?.user?.id).then((w) => {
+        if (isMounted && w) setWallet(w);
+      });
+    });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
-  const referralCode = user ? `AETH-${user.id.slice(0, 6).toUpperCase()}` : "AETH-VIP99";
+  const referralCode =
+    profile?.referral_code ||
+    (user ? `AETH-${user.id.replace(/-/g, "").slice(0, 12).toUpperCase()}` : "AETH-VIP99");
 
   const copyRefCode = () => {
     navigator.clipboard.writeText(referralCode);
@@ -110,8 +146,8 @@ export default function ProfilePage() {
     setTimeout(() => setSyncStatus(null), 4000);
   };
 
-  const totalPoints = nodeData?.totalPoints ?? 0;
-  const rank = nodeData?.rank?.name ?? "Iron";
+  const totalPoints = profile?.total_points ?? nodeData?.totalPoints ?? 0;
+  const rank = profile?.rank_name ?? nodeData?.rank?.name ?? "Iron";
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -119,9 +155,15 @@ export default function ProfilePage() {
       <WalletConnectModal 
         isOpen={modalOpen} 
         onClose={() => setModalOpen(false)}
+        userId={user?.id}
         onWalletConnected={(addr, chain) => {
-          setWallet({ address: addr, chain, name: "Connected Wallet" });
+          const w = { address: addr, chain, name: "Connected Wallet" };
+          setWallet(w);
+          if (user?.id) saveWalletPermanently(user.id, w);
           setModalOpen(false);
+        }}
+        onWalletDisconnected={() => {
+          setWallet(null);
         }}
       />
 
@@ -221,41 +263,59 @@ export default function ProfilePage() {
       </div>
 
       {/* Web3 Airdrop Payout Card */}
-      <div className="p-6 rounded-2xl bg-[#111613] border border-white/[0.08] space-y-4">
+      <div className="p-5 rounded-xl bg-[#121814] border border-white/[0.08] space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-[#26c764]">
-              <Sparkles size={18} />
+            <div className="w-9 h-9 rounded-lg bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-[#26c764]">
+              <Wallet size={18} />
             </div>
             <div>
-              <h3 className="font-bold text-sm text-white">Epoch 1 Token Payout Destination</h3>
-              <p className="text-xs text-[#849389]">Linked wallet receives snapshot token distribution on Solana</p>
+              <h3 className="font-medium text-sm text-[#f2f7f4]">Epoch 1 Payout Destination</h3>
+              <p className="text-xs text-[#83948a]">Permanently stored in cloud for token reward distribution</p>
             </div>
           </div>
-          <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold border ${
+          <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-medium border ${
             wallet 
-              ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30" 
-              : "bg-amber-500/10 text-amber-400 border-amber-500/30"
+              ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" 
+              : "bg-amber-500/10 text-amber-400 border-amber-500/20"
           }`}>
-            {wallet ? "Wallet Linked" : "Action Required"}
+            {wallet ? "Permanently Saved" : "No Wallet Connected"}
           </span>
         </div>
 
-        <div className="p-4 rounded-xl bg-black/40 border border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="p-4 rounded-lg bg-[#0e1310] border border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="space-y-1 text-center sm:text-left">
-            <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold">
-              Primary Payout Address (Solana Mainnet)
-            </span>
-            <div className="text-sm font-mono font-bold text-foreground">
+            <div className="text-[11px] text-[#83948a] flex items-center justify-center sm:justify-start gap-1.5">
+              <span>Primary Payout Address</span>
+              {wallet && (
+                <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.06] text-[#26c764] border border-white/[0.06]">
+                  Cloud Synced
+                </span>
+              )}
+            </div>
+            <div className="text-xs font-mono font-medium text-[#f2f7f4] break-all">
               {wallet ? wallet.address : "No wallet connected yet"}
             </div>
           </div>
-          <button
-            onClick={() => setModalOpen(true)}
-            className="px-4 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold transition-colors"
-          >
-            {wallet ? "Manage Wallet" : "Link Wallet Now"}
-          </button>
+          <div className="flex items-center gap-2">
+            {wallet && (
+              <button
+                onClick={async () => {
+                  setWallet(null);
+                  await disconnectWalletPermanently(user?.id);
+                }}
+                className="px-3 py-1.5 rounded-lg border border-red-500/20 text-red-400 hover:bg-red-500/10 text-xs font-medium transition-colors"
+              >
+                Disconnect
+              </button>
+            )}
+            <button
+              onClick={() => setModalOpen(true)}
+              className="px-3.5 py-1.5 rounded-lg bg-[#26c764] hover:bg-[#2fe072] text-[#041007] text-xs font-semibold transition-colors"
+            >
+              {wallet ? "Change Wallet" : "Connect Wallet"}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -284,7 +344,7 @@ export default function ProfilePage() {
         <div className="p-6 rounded-2xl bg-card/40 border border-white/5 backdrop-blur-xl space-y-2">
           <span className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Current Network Rank</span>
           <div className="text-3xl font-extrabold font-mono text-foreground">{rank}</div>
-          <p className="text-xs text-muted-foreground">Progressing toward Silver Tier</p>
+          <p className="text-xs text-muted-foreground">Progressing toward the next tier</p>
         </div>
       </div>
 
@@ -319,7 +379,7 @@ export default function ProfilePage() {
               <div className="text-xs text-muted-foreground">Clean network quality score without datacenter/VPN blocking</div>
             </div>
             <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1">
-              <CheckCircle2 size={14} /> 95% Quality Approved
+              <CheckCircle2 size={14} /> {nodeData?.node?.networkQuality ?? 0}% Quality
             </span>
           </div>
         </div>

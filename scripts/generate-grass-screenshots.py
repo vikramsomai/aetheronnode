@@ -1,229 +1,257 @@
-import math, os
+"""Generate 5 Chrome Web Store screenshots (1280x800, RGB, no alpha) for Aetheron.
+
+Dark obsidian (#060B08) + emerald (#22C55E) Swiss-minimalist identity, rendered with
+Pillow at 2x and downsampled to exact 1280x800 for crisp anti-aliased edges.
+Compliance: no fake user counts, no "mining" / "$AETH" / bandwidth-selling copy.
+"""
+
+import os
 from PIL import Image, ImageDraw, ImageFilter
+from brand_common import (
+    BG, BG_ELEVATED, BG_HIGHER, BORDER, EMERALD, EMERALD_DARK, EMERALD_LIGHT,
+    TEXT, MUTED, DIM, RED, font, rrect, text, text_center, drop_shadow,
+    squircle_icon, grid_background, paste_center,
+)
 
-os.makedirs('store-assets', exist_ok=True)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "store-assets", "screenshots")
+os.makedirs(OUT, exist_ok=True)
+
 W, H = 1280, 800
+SS = 2  # supersample factor
 
-# Load chosen emblem
-emblem = Image.open('store-assets/master-icon-1024.png').convert('RGBA')
 
-def draw_rounded_rect(draw, bbox, radius, fill, outline=None, width=1):
-    draw.rounded_rectangle(bbox, radius=radius, fill=fill, outline=outline, width=width)
+def new_canvas():
+    return Image.new("RGB", (W * SS, H * SS), BG)
 
-# Helper to draw a sleek laptop mockup
-def draw_laptop_mockup(canvas, lx, ly, lw, lh, screen_draw_fn):
-    sw = lw - 30
-    sh = lh - 40
-    sx = lx + 15
-    sy = ly + 15
-    
-    # 1. Soft drop shadow under laptop base
-    shadow = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shadow)
-    sd.ellipse((lx - 40, ly + lh - 15, lx + lw + 40, ly + lh + 45), fill=(0, 0, 0, 50))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(16))
-    canvas.paste(shadow, (0, 0), shadow)
-    
-    cd = ImageDraw.Draw(canvas)
-    
-    # 2. Laptop Lid Outer Bezel (Sleek dark matte titanium)
-    draw_rounded_rect(cd, (lx, ly, lx + lw, ly + lh), 18, fill=(24, 28, 25), outline=(45, 55, 48), width=2)
-    
-    # Webcam dot
-    cd.ellipse((lx + lw // 2 - 3, ly + 6, lx + lw // 2 + 3, ly + 12), fill=(10, 14, 12))
-    
-    # 3. Inside Screen
-    screen_img = Image.new('RGB', (sw, sh), (12, 17, 14))
-    sd_screen = ImageDraw.Draw(screen_img)
-    screen_draw_fn(sd_screen, sw, sh)
-    
-    canvas.paste(screen_img, (sx, sy))
-    cd.rectangle((sx, sy, sx + sw, sy + sh), outline=(30, 42, 35), width=1)
-    
-    # 4. Laptop Base / Keyboard Hinge
-    bx0, by0 = lx - 40, ly + lh - 6
-    bx1, by1 = lx + lw + 40, ly + lh + 18
-    draw_rounded_rect(cd, (bx0, by0, bx1, by1), 8, fill=(35, 42, 38), outline=(60, 72, 65), width=1)
-    notch_w = 90
-    nx = lx + (lw - notch_w) // 2
-    draw_rounded_rect(cd, (nx, by0, nx + notch_w, by0 + 8), 4, fill=(18, 24, 20))
 
-# ==============================================================================
-# SCREENSHOT 1: Unlimited internet plan? Rent what you don't use
-# ==============================================================================
-img1 = Image.new('RGB', (W, H), (250, 252, 250))
-d1 = ImageDraw.Draw(img1)
+def finish(img, name):
+    out = img.resize((W, H), Image.Resampling.LANCZOS).convert("RGB")
+    path = os.path.join(OUT, name)
+    out.save(path, "PNG")
+    print(f"  {name:28s} {out.width}x{out.height}  {os.path.getsize(path)//1024} KB")
 
-# Subtle ambient contour waves in bottom-left (Grass style)
-for r in [280, 360, 440, 520, 600]:
-    d1.arc((-150, 250, r, 650 + r // 2), start=280, end=400, fill=(210, 240, 220), width=2)
-for r in [320, 420, 520]:
-    d1.arc((-180, 220, r, 700 + r // 2), start=270, end=390, fill=(0, 208, 214), width=1)
 
-# Top Left Brand Pill: [Icon + 'aetheron']
-pill_w, pill_h = 160, 48
-draw_rounded_rect(d1, (80, 55, 80 + pill_w, 55 + pill_h), 24, fill=(18, 26, 21), outline=(0, 208, 214), width=1)
-emb_pill = emblem.resize((32, 32), Image.Resampling.LANCZOS)
-img1.paste(emb_pill, (92, 63), emb_pill)
-d1.text((134, 69), 'aetheron', fill=(255, 255, 255))
+def s(v):
+    return int(v * SS)
 
-# Center-Top Catchy Headline
-d1.text((340, 45), 'Unlimited internet plan?', fill=(12, 18, 14))
-d1.text((340, 80), 'Rent what you do not use', fill=(0, 165, 140))
 
-def draw_dash_screen1(sd, sw, sh):
-    draw_rounded_rect(sd, (15, 12, sw - 15, 48), 8, fill=(18, 26, 21), outline=(28, 40, 32))
-    sd.text((30, 22), 'aetheron', fill=(255, 255, 255))
-    sd.text((110, 22), 'Dashboard', fill=(0, 208, 214))
-    
-    draw_rounded_rect(sd, (sw - 230, 18, sw - 130, 42), 6, fill=(25, 38, 30))
-    sd.text((sw - 215, 24), 'Epoch 1 Genesis', fill=(255, 255, 255))
-    
-    draw_rounded_rect(sd, (sw - 120, 18, sw - 25, 42), 6, fill=(6, 87, 57))
-    sd.text((sw - 105, 24), 'Connected', fill=(0, 208, 214))
+def F(weight, size):
+    return font(weight, int(size * SS))
 
-    m_w = (sw - 50) // 3
-    draw_rounded_rect(sd, (15, 58, 15 + m_w, 128), 8, fill=(16, 23, 19), outline=(28, 40, 32))
-    sd.text((25, 66), 'EPOCH 1 EARNINGS', fill=(120, 140, 130))
-    sd.text((25, 84), '1,482.50 $AETH', fill=(0, 208, 214))
-    sd.text((25, 108), '+1.25/m uptime rate', fill=(180, 210, 195))
 
-    draw_rounded_rect(sd, (25 + m_w, 58, 25 + 2 * m_w, 128), 8, fill=(16, 23, 19), outline=(28, 40, 32))
-    sd.text((35 + m_w, 66), 'NETWORK QUALITY', fill=(120, 140, 130))
-    sd.text((35 + m_w, 84), '98% Residential', fill=(39, 201, 63))
-    sd.text((35 + m_w, 108), '1.0x Full Multiplier', fill=(180, 210, 195))
+def badge(d, x, y, label, f, fg=EMERALD_LIGHT, bg=(34, 197, 94, 26), border=(74, 222, 128, 90)):
+    bb = d.textbbox((0, 0), label, font=f)
+    w = bb[2] - bb[0]
+    pad = s(10)
+    h = (bb[3] - bb[1]) + s(12)
+    rrect(d, (x, y, x + w + pad * 2, y + h), radius=h // 2, fill=bg, outline=border, width=max(1, SS))
+    d.text((x + pad, y + s(6) - bb[1]), label, font=f, fill=fg)
+    return x + w + pad * 2 + s(8)
 
-    draw_rounded_rect(sd, (35 + 2 * m_w, 58, sw - 15, 128), 8, fill=(16, 23, 19), outline=(28, 40, 32))
-    sd.text((45 + 2 * m_w, 66), 'BANDWIDTH SHARED', fill=(120, 140, 130))
-    sd.text((45 + 2 * m_w, 84), '4.82 GB', fill=(255, 255, 255))
-    sd.text((45 + 2 * m_w, 108), '+1.50 pts/MB verified', fill=(180, 210, 195))
 
-    draw_rounded_rect(sd, (15, 138, sw - 15, 250), 8, fill=(15, 21, 18), outline=(25, 36, 29))
-    sd.text((25, 148), 'Daily Harvest Statistics (Epoch 1)', fill=(130, 150, 140))
-    
-    days_data = [('Day 1', 1200), ('Day 2', 1850), ('Day 3', 2100), ('Day 4', 2400), ('Day 5', 2950), ('Day 6', 3600), ('Day 7 (Live)', 4820)]
-    bar_w = 60
-    for idx, (d_name, val) in enumerate(days_data):
-        bx = 35 + idx * 82
-        h_pct = val / 5000
-        bar_h = int(60 * h_pct)
-        draw_rounded_rect(sd, (bx, 225 - bar_h, bx + bar_w, 225), 4, fill=(0, 208, 214) if idx == 6 else (28, 44, 35))
-        sd.text((bx + 4, 230), d_name.split()[0], fill=(120, 140, 130))
+def browser_frame(img, x, y, w, h, url="app.aetheronnode.com"):
+    """Draw a clean browser window; returns (content_x, content_y, cw, ch)."""
+    d = ImageDraw.Draw(img)
+    shadow = drop_shadow((W * SS, H * SS), (s(x), s(y), s(x + w), s(y + h)), radius=s(14), blur=s(18), alpha=120, offset=(0, s(10)))
+    img.paste(shadow, (0, 0), shadow)
+    d = ImageDraw.Draw(img)
+    rrect(d, (s(x), s(y), s(x + w), s(y + h)), radius=s(14), fill=BG_ELEVATED, outline=BORDER, width=SS)
+    # top bar
+    bar_h = s(34)
+    rrect(d, (s(x), s(y), s(x + w), s(y) + bar_h), radius=s(14), fill=BG_HIGHER)
+    d.rectangle((s(x), s(y) + bar_h - s(14), s(x + w), s(y) + bar_h), fill=BG_HIGHER)
+    for i, c in enumerate([(255, 95, 86), (255, 189, 46), (39, 201, 63)]):
+        d.ellipse((s(x + 14 + i * 16), s(y + 12), s(x + 14 + i * 16) + s(8), s(y + 20) + s(8)), fill=c)
+    # url pill
+    rrect(d, (s(x + 70), s(y + 8), s(x + w - 14), s(y + 26)), radius=s(9), fill=(10, 15, 12), outline=BORDER, width=SS)
+    d.text((s(x + 82), s(y + 12)), url, font=F("reg", 10), fill=MUTED)
+    return x + 1, y + 40, w - 2, h - 41
 
-    draw_rounded_rect(sd, (15, 260, sw - 15, sh - 15), 8, fill=(15, 21, 18), outline=(25, 36, 29))
-    sd.text((25, 270), 'Your Connected Devices & Nodes', fill=(130, 150, 140))
-    
-    draw_rounded_rect(sd, (25, 295, sw - 25, 340), 6, fill=(19, 28, 23))
-    sd.ellipse([35, 310, 47, 322], fill=(0, 208, 214))
-    sd.text((55, 308), 'Primary Workstation (Chrome Extension)', fill=(255, 255, 255))
-    sd.text((360, 308), 'IP: 192.168.1.166 (Residential)', fill=(130, 150, 140))
-    sd.text((540, 308), 'Quality: 98%', fill=(0, 208, 214))
-    sd.text((640, 308), 'ONLINE', fill=(39, 201, 63))
 
-draw_laptop_mockup(img1, lx=260, ly=160, lw=760, lh=520, screen_draw_fn=draw_dash_screen1)
+def popup_mockup(img, x, y, scale=1.0):
+    """Render the Aetheron extension popup at (x,y). Returns its size."""
+    pw, ph = int(300 * scale), int(470 * scale)
+    d = ImageDraw.Draw(img)
+    shadow = drop_shadow((W * SS, H * SS), (s(x), s(y), s(x + pw), s(y + ph)), radius=s(16), blur=s(22), alpha=140, offset=(0, s(12)))
+    img.paste(shadow, (0, 0), shadow)
+    d = ImageDraw.Draw(img)
+    rrect(d, (s(x), s(y), s(x + pw), s(y + ph)), radius=s(16), fill=BG_ELEVATED, outline=BORDER, width=SS)
+    # header
+    icon = squircle_icon(int(30 * scale), supersample=6)
+    img.paste(icon, (s(x + 16), s(y + 14)), icon)
+    d.text((s(x + 54), s(y + 16)), "Aetheron", font=F("bold", 15 * scale), fill=TEXT)
+    d.text((s(x + 54), s(y + 16 + 18 * scale)), "Web Reliability Node", font=F("reg", 9 * scale), fill=MUTED)
+    # hero points card
+    cy = y + 64 * scale
+    rrect(d, (s(x + 14), s(cy), s(x + pw - 14), s(cy + 96 * scale)), radius=s(12), fill=(10, 15, 12), outline=BORDER, width=SS)
+    d.text((s(x + 28), s(cy + 14)), "Epoch 1 yield", font=F("reg", 10 * scale), fill=MUTED)
+    d.text((s(x + pw - 92), s(cy + 14)), "+1.25 / min", font=F("bold", 10 * scale), fill=EMERALD)
+    d.text((s(x + 28), s(cy + 34)), "1,284.50", font=F("bold", 30 * scale), fill=TEXT)
+    # connected pill
+    py = cy + 78 * scale
+    rrect(d, (s(x + 28), s(py), s(x + 28) + s(150 * scale), s(py + 22 * scale)), radius=s(11 * scale), fill=(34, 197, 94, 26), outline=(74, 222, 128, 90), width=SS)
+    d.ellipse((s(x + 38), s(py + 8 * scale), s(x + 38) + s(6), s(py + 14 * scale)), fill=EMERALD)
+    d.text((s(x + 50), s(py + 5 * scale)), "Node Connected", font=F("semi", 9 * scale), fill=EMERALD_LIGHT)
+    d.text((s(x + 190 * scale), s(py + 5 * scale)), "103.xx.xx.42", font=F("reg", 9 * scale), fill=DIM)
+    # metrics grid
+    gy = cy + 112 * scale
+    mw = (pw - 14 * 2 - 8 * scale) / (2 * scale)
+    cells = [("Residential Quality", "98%", EMERALD), ("Latency", "18 ms", TEXT),
+             ("Uptime", "01:02:05", TEXT), ("Network", "Stable", EMERALD)]
+    for i, (lab, val, col) in enumerate(cells):
+        cxp = x + 14 + (i % 2) * (mw + 8 * scale)
+        cyp = gy + (i // 2) * (50 * scale)
+        rrect(d, (s(cxp), s(cyp), s(cxp + mw), s(cyp + 44 * scale)), radius=s(10), fill=BG_HIGHER, outline=BORDER, width=SS)
+        d.text((s(cxp + 10), s(cyp + 8)), lab, font=F("reg", 8 * scale), fill=MUTED)
+        d.text((s(cxp + 10), s(cyp + 22)), val, font=F("bold", 14 * scale), fill=col)
+    # connect button
+    by = gy + 108 * scale
+    rrect(d, (s(x + 14), s(by), s(x + pw - 14), s(by + 36 * scale)), radius=s(11 * scale), fill=(38, 197, 94, 30), outline=(74, 222, 128, 120), width=SS)
+    text_center(d, s(x + pw / 2), s(by + 10 * scale), "Pause Node", F("bold", 12 * scale), EMERALD_LIGHT)
+    return pw, ph
 
-# Floating Card 1 (Left): MY EARNINGS
-fc1_x, fc1_y, fc1_w, fc1_h = 150, 260, 250, 145
-shadow1 = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-sd1 = ImageDraw.Draw(shadow1)
-sd1.rounded_rectangle((fc1_x - 10, fc1_y - 5, fc1_x + fc1_w + 10, fc1_y + fc1_h + 15), radius=20, fill=(0, 0, 0, 45))
-shadow1 = shadow1.filter(ImageFilter.GaussianBlur(14))
-img1.paste(shadow1, (0, 0), shadow1)
-
-draw_rounded_rect(d1, (fc1_x, fc1_y, fc1_x + fc1_w, fc1_y + fc1_h), 18, fill=(255, 255, 255), outline=(225, 235, 228), width=1)
-d1.text((fc1_x + 20, fc1_y + 18), 'MY EARNINGS', fill=(120, 135, 125))
-
-emb_fc1 = emblem.resize((36, 36), Image.Resampling.LANCZOS)
-img1.paste(emb_fc1, (fc1_x + 20, fc1_y + 44), emb_fc1)
-d1.text((fc1_x + 65, fc1_y + 48), '1,482.50 $AETH', fill=(12, 18, 14))
-d1.text((fc1_x + 20, fc1_y + 92), 'Keep running in the background\nto earn constantly!', fill=(90, 110, 100))
-
-# Floating Callout Badge 2 (Right): Track Your Earnings!
-fc2_x, fc2_y, fc2_w, fc2_h = 880, 460, 230, 52
-shadow2 = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-sd2 = ImageDraw.Draw(shadow2)
-sd2.rounded_rectangle((fc2_x - 10, fc2_y - 5, fc2_x + fc2_w + 10, fc2_y + fc2_h + 12), radius=16, fill=(0, 208, 214, 80))
-shadow2 = shadow2.filter(ImageFilter.GaussianBlur(12))
-img1.paste(shadow2, (0, 0), shadow2)
-
-draw_rounded_rect(d1, (fc2_x, fc2_y, fc2_x + fc2_w, fc2_y + fc2_h), 14, fill=(200, 255, 220), outline=(0, 208, 214), width=1)
-d1.text((fc2_x + 35, fc2_y + 18), 'Track Your Earnings!', fill=(6, 87, 57))
-
-img1.save('store-assets/screenshot-1-grass-style.png', 'PNG')
-img1.save('store-assets/screenshot-1-node-active-1280x800.png', 'PNG')
 
 # ==============================================================================
-# SCREENSHOT 2: Rewards Add Up (Multi-Device Fleet & Passive Rewards)
+# 1. HERO — Live extension popup + Genesis node
 # ==============================================================================
-img2 = Image.new('RGB', (W, H), (250, 252, 250))
-d2 = ImageDraw.Draw(img2)
+img = new_canvas()
+d = ImageDraw.Draw(img)
+# left copy
+d.text((s(70), s(150)), "Turn Idle Uptime", font=F("bold", 52), fill=TEXT)
+d.text((s(70), s(210)), "Into Epoch 1 Rewards", font=F("bold", 52), fill=EMERALD)
+d.text((s(70), s(292)), "Benchmark public-endpoint latency and residential uptime.\nNo proxy routing. No browsing data accessed.", font=F("reg", 18), fill=MUTED)
+bx = s(70)
+for lab in ["Zero Proxy Routing", "100% Privacy", "2.0x Pioneer Boost"]:
+    bx = badge(d, bx / SS, 360, lab, F("semi", 14)) 
+# right popup
+popup_mockup(img, 870, 150, scale=1.35)
+finish(img, "01-hero-node.png")
 
-for r in [280, 360, 440, 520, 600]:
-    d2.arc((1280 - r // 2, 250, 1280 + 150, 650 + r // 2), start=100, end=260, fill=(210, 240, 220), width=2)
 
-draw_rounded_rect(d2, (80, 55, 80 + pill_w, 55 + pill_h), 24, fill=(18, 26, 21), outline=(0, 208, 214), width=1)
-img2.paste(emb_pill, (92, 63), emb_pill)
-d2.text((134, 69), 'aetheron', fill=(255, 255, 255))
+# ==============================================================================
+# 2. DASHBOARD OVERVIEW — real-time web portal
+# ==============================================================================
+img = new_canvas()
+d = ImageDraw.Draw(img)
+d.text((s(70), s(70)), "Real-Time Web Portal", font=F("bold", 40), fill=TEXT)
+d.text((s(70), s(120)), "Daily harvest, rank progression, and live node status.", font=F("reg", 16), fill=MUTED)
+cx, cy, cw, ch = browser_frame(img, 70, 180, 1140, 560)
+d = ImageDraw.Draw(img)
+# rank + streak row
+rrect(d, (s(cx + 24), s(cy + 20), s(cx + cw - 24), s(cy + 92)), radius=s(12), fill=BG_HIGHER, outline=BORDER, width=SS)
+d.text((s(cx + 44), s(cy + 34)), "Genesis Tier: Silver Operator", font=F("bold", 18), fill=TEXT)
+badge(d, cx + 44, cy + 62, "12-day streak · 1.2x uptime", F("semi", 12))
+d.text((s(cx + cw - 220), s(cy + 40)), "Node Connected", font=F("bold", 14), fill=EMERALD)
+d.text((s(cx + cw - 220), s(cy + 62)), "103.xx.xx.42 · 98%", font=F("reg", 12), fill=MUTED)
+# 30-day bar chart
+rrect(d, (s(cx + 24), s(cy + 108), s(cx + cw - 24), s(cy + ch - 24)), radius=s(12), fill=(10, 15, 12), outline=BORDER, width=SS)
+d.text((s(cx + 44), s(cy + 124)), "Daily Harvest Statistics (Epoch 1)", font=F("bold", 14), fill=TEXT)
+import math
+n = 30
+chart_x0 = cx + 60
+chart_w = cw - 120
+chart_base = cy + ch - 70
+bar_slot = chart_w / n
+for i in range(n):
+    val = (0.25 + 0.6 * abs(math.sin(i * 0.5)) + (0.15 if i == n - 1 else 0))
+    bh = (ch - 260) * val
+    bx = chart_x0 + i * bar_slot
+    col = EMERALD if i == n - 1 else (28, 48, 38)
+    rrect(d, (s(bx), s(chart_base - bh), s(bx + bar_slot - 3), s(chart_base)), radius=s(3), fill=col)
+finish(img, "02-dashboard-overview.png")
 
-d2.text((340, 45), 'Rewards Add Up', fill=(12, 18, 14))
-d2.text((340, 80), 'Explore & gain unique passive rewards as you browse', fill=(0, 165, 140))
 
-def draw_dash_screen2(sd, sw, sh):
-    draw_rounded_rect(sd, (15, 12, sw - 15, 48), 8, fill=(18, 26, 21), outline=(28, 40, 32))
-    sd.text((30, 22), 'aetheron', fill=(255, 255, 255))
-    sd.text((110, 22), 'Fleet & Referral Network', fill=(0, 208, 214))
+# ==============================================================================
+# 3. REFERRAL CASCADE — 3-tier 20/10/5 + 100h milestone
+# ==============================================================================
+img = new_canvas()
+d = ImageDraw.Draw(img)
+d.text((s(70), s(80)), "3-Tier Referral Network", font=F("bold", 44), fill=TEXT)
+d.text((s(70), s(136)), "Non-dilutive commission cascade across your lineage.", font=F("reg", 17), fill=MUTED)
+tiers = [("Tier 1", "20%", "Direct invites"), ("Tier 2", "10%", "Sub-network"), ("Tier 3", "5%", "Extended")]
+cw = 340
+for i, (t, pct, sub) in enumerate(tiers):
+    x = 70 + i * (cw + 40)
+    y = 230
+    rrect(d, (s(x), s(y), s(x + cw), s(y + 250)), radius=s(18), fill=BG_ELEVATED, outline=BORDER, width=SS)
+    d.text((s(x + 28), s(y + 28)), t, font=F("semi", 18), fill=MUTED)
+    d.text((s(x + 28), s(y + 60)), pct, font=F("bold", 64), fill=EMERALD)
+    d.text((s(x + 28), s(y + 170)), sub, font=F("reg", 15), fill=TEXT)
+# milestone banner
+my = 540
+rrect(d, (s(70), s(my), s(70 + 3 * cw + 80), s(my + 150)), radius=s(18), fill=(34, 197, 94, 22), outline=(74, 222, 128, 110), width=SS)
+d.text((s(100), s(my + 28)), "100-Hour Uptime Milestone Bonus", font=F("bold", 24), fill=TEXT)
+d.text((s(100), s(my + 74)), "+5,000 referee  ·  +2,500 referrer", font=F("bold", 22), fill=EMERALD_LIGHT)
+d.text((s(100), s(my + 112)), "Unlocked once a referee reaches 100 cumulative qualifying uptime hours.", font=F("reg", 14), fill=MUTED)
+finish(img, "03-referral-cascade.png")
 
-    c_w = (sw - 40) // 2
-    draw_rounded_rect(sd, (15, 58, 15 + c_w, 135), 8, fill=(16, 23, 19), outline=(28, 40, 32))
-    sd.text((25, 68), 'TOTAL NETWORK HARVEST', fill=(120, 140, 130))
-    sd.text((25, 90), '24,850.50 $AETH', fill=(0, 208, 214))
-    sd.text((25, 115), '3 Devices Online  •  3-Tier Active', fill=(180, 210, 195))
 
-    draw_rounded_rect(sd, (25 + c_w, 58, sw - 15, 135), 8, fill=(16, 23, 19), outline=(28, 40, 32))
-    sd.text((35 + c_w, 68), '3-TIER REFERRAL COMMISSION', fill=(120, 140, 130))
-    sd.text((35 + c_w, 90), '+9,610.00 pts', fill=(39, 201, 63))
-    sd.text((35 + c_w, 115), '20% Tier 1  •  10% Tier 2  •  5% Tier 3', fill=(180, 210, 195))
+# ==============================================================================
+# 4. TELEMETRY BENCHMARK — latency & uptime measurement
+# ==============================================================================
+img = new_canvas()
+d = ImageDraw.Draw(img)
+d.text((s(70), s(80)), "Lightweight Latency Benchmarking", font=F("bold", 42), fill=TEXT)
+d.text((s(70), s(136)), "Real RTT timing to a fixed public-endpoint allowlist — zero proxy traffic.", font=F("reg", 16), fill=MUTED)
+# left: endpoint list with ms
+rrect(d, (s(70), s(220), s(620), s(700)), radius=s(18), fill=BG_ELEVATED, outline=BORDER, width=SS)
+d.text((s(98), s(244)), "Measured public endpoints", font=F("bold", 16), fill=TEXT)
+rows = [("aetheronnode.com/api/health", "18 ms", EMERALD), ("Public DNS resolver", "24 ms", EMERALD),
+        ("CDN edge /", "31 ms", TEXT), ("Stability (jitter)", "Low · 96%", EMERALD)]
+for i, (name, ms, col) in enumerate(rows):
+    ry = 300 + i * 90
+    rrect(d, (s(98), s(ry), s(592), s(ry + 70)), radius=s(12), fill=BG_HIGHER, outline=BORDER, width=SS)
+    d.text((s(118), s(ry + 14)), name, font=F("semi", 14), fill=TEXT)
+    d.text((s(118), s(ry + 38)), "GET · measured round-trip", font=F("reg", 11), fill=DIM)
+    d.text((s(500), s(ry + 24)), ms, font=F("bold", 20), fill=col)
+# right: privacy callouts
+rx = 660
+items = [("No browsing history read", "Only fixed allowlist pings."),
+         ("No proxy / VPN routing", "Your traffic is never tunneled."),
+         ("Residential classification", "Datacenter/VPN accrue 0 pts.")]
+for i, (t1, t2) in enumerate(items):
+    y = 240 + i * 150
+    rrect(d, (s(rx), s(y), s(rx + 550), s(y + 120)), radius=s(16), fill=BG_ELEVATED, outline=BORDER, width=SS)
+    d.ellipse((s(rx + 24), s(y + 40), s(rx + 24) + s(14), s(y + 54) + s(14)), fill=EMERALD)
+    d.text((s(rx + 56), s(y + 26)), t1, font=F("bold", 18), fill=TEXT)
+    d.text((s(rx + 56), s(y + 58)), t2, font=F("reg", 14), fill=MUTED)
+finish(img, "04-telemetry-benchmark.png")
 
-    sd.text((20, 152), 'Active Multi-Device Nodes', fill=(130, 150, 140))
-    fleet = [
-        ('Primary Laptop (Chrome Extension)', 'Residential (1.0x)', '98%', '1,482 pts', 'ONLINE'),
-        ('Desktop Workstation (Daemon)', 'Residential (1.0x)', '100%', '14,920 pts', 'ONLINE'),
-        ('Mobile Node (Ambient Worker)', 'Residential (1.0x)', '94%', '8,448 pts', 'ONLINE')
-    ]
-    for idx, (f_name, f_ip, f_q, f_pts, f_st) in enumerate(fleet):
-        fy = 175 + idx * 56
-        draw_rounded_rect(sd, (15, fy, sw - 15, fy + 48), 6, fill=(15, 21, 18), outline=(25, 36, 29))
-        sd.ellipse([28, fy + 18, 38, fy + 28], fill=(0, 208, 214))
-        sd.text((50, fy + 16), f_name, fill=(255, 255, 255))
-        sd.text((360, fy + 16), f_ip, fill=(130, 150, 140))
-        sd.text((500, fy + 16), f'Quality: {f_q}', fill=(0, 208, 214))
-        sd.text((610, fy + 16), f_pts, fill=(255, 255, 255))
 
-draw_laptop_mockup(img2, lx=260, ly=160, lw=760, lh=520, screen_draw_fn=draw_dash_screen2)
+# ==============================================================================
+# 5. PRIVACY FIRST — zero-knowledge & control
+# ==============================================================================
+img = new_canvas()
+d = ImageDraw.Draw(img)
+d.text((s(70), s(80)), "Privacy-First by Design", font=F("bold", 46), fill=TEXT)
+d.text((s(70), s(140)), "You stay in full control of your node and your data.", font=F("reg", 17), fill=MUTED)
+cards = [
+    ("No Browsing History Read", "History, tabs, cookies and page content are never inspected."),
+    ("One-Click Pause", "Disconnect the node instantly from the extension popup."),
+    ("Encrypted JWT Sync", "Session tokens sync securely between dashboard and extension."),
+    ("Minimal Permissions", "Only storage, tabs and alarms — all actively used."),
+]
+cw2, ch2 = 540, 200
+for i, (t1, t2) in enumerate(cards):
+    x = 70 + (i % 2) * (cw2 + 40)
+    y = 230 + (i // 2) * (ch2 + 40)
+    rrect(d, (s(x), s(y), s(x + cw2), s(y + ch2)), radius=s(18), fill=BG_ELEVATED, outline=BORDER, width=SS)
+    rrect(d, (s(x + 28), s(y + 28), s(x + 28) + s(44), s(y + 28) + s(44)), radius=s(12), fill=(34, 197, 94, 30), outline=(74, 222, 128, 120), width=SS)
+    d.text((s(x + 40), s(y + 34)), "\u2713", font=F("bold", 24), fill=EMERALD_LIGHT)
+    d.text((s(x + 92), s(y + 34)), t1, font=F("bold", 22), fill=TEXT)
+    # wrap subtitle
+    words = t2.split()
+    line, lines = "", []
+    for wd in words:
+        test = (line + " " + wd).strip()
+        if d.textbbox((0, 0), test, font=F("reg", 15))[2] > s(cw2 - 120):
+            lines.append(line); line = wd
+        else:
+            line = test
+    lines.append(line)
+    for j, ln in enumerate(lines):
+        d.text((s(x + 92), s(y + 78 + j * 26)), ln, font=F("reg", 15), fill=MUTED)
+finish(img, "05-privacy-first.png")
 
-fc3_x, fc3_y, fc3_w, fc3_h = 150, 280, 250, 135
-shadow3 = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-sd3 = ImageDraw.Draw(shadow3)
-sd3.rounded_rectangle((fc3_x - 10, fc3_y - 5, fc3_x + fc3_w + 10, fc3_y + fc3_h + 15), radius=20, fill=(0, 0, 0, 45))
-shadow3 = shadow3.filter(ImageFilter.GaussianBlur(14))
-img2.paste(shadow3, (0, 0), shadow3)
-
-draw_rounded_rect(d2, (fc3_x, fc3_y, fc3_x + fc3_w, fc3_y + fc3_h), 18, fill=(255, 255, 255), outline=(225, 235, 228), width=1)
-d2.text((fc3_x + 20, fc3_y + 18), 'MULTI-DEVICE FLEET', fill=(120, 135, 125))
-d2.text((fc3_x + 20, fc3_y + 44), '3 Nodes Active', fill=(12, 18, 14))
-d2.text((fc3_x + 20, fc3_y + 76), 'All devices synced seamlessly\nunder your single account.', fill=(90, 110, 100))
-
-fc4_x, fc4_y, fc4_w, fc4_h = 880, 460, 230, 52
-shadow4 = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-sd4 = ImageDraw.Draw(shadow4)
-sd4.rounded_rectangle((fc4_x - 10, fc4_y - 5, fc4_x + fc4_w + 10, fc4_y + fc4_h + 12), radius=16, fill=(0, 208, 214, 80))
-shadow4 = shadow4.filter(ImageFilter.GaussianBlur(12))
-img2.paste(shadow4, (0, 0), shadow4)
-
-draw_rounded_rect(d2, (fc4_x, fc4_y, fc4_x + fc4_w, fc4_y + fc4_h), 14, fill=(200, 255, 220), outline=(0, 208, 214), width=1)
-d2.text((fc4_x + 25, fc4_y + 18), 'Multi-Device Sync!', fill=(6, 87, 57))
-
-img2.save('store-assets/screenshot-2-grass-style.png', 'PNG')
-img2.save('store-assets/screenshot-2-fleet-dashboard-1280x800.png', 'PNG')
-
-print('GRASS-STYLE SCREENSHOTS GENERATED!')
+print("SCREENSHOTS GENERATED.")

@@ -2,20 +2,20 @@
 
 const AETHERON_CONFIG = {
   NAME: "Aetheron Node",
-  VERSION: "2.0.0",
+  VERSION: "2.1.4",
   NETWORK: "Epoch 1 Genesis",
 
-  // Production and Development portal endpoints
-  DEFAULT_PORTAL_ORIGIN: "https://aetheronnode.com",
-  LOCAL_DEV_ORIGIN: "http://localhost:3000",
+  // Production dashboard endpoint (the app lives on the `app.` subdomain;
+  // the apex aetheronnode.com serves the marketing site).
+  DEFAULT_PORTAL_ORIGIN: "https://app.aetheronnode.com",
 
-  // Supported dashboard matching patterns for browser tab sync
+  // Supported dashboard matching patterns for browser tab sync.
+  // Locked to the production Aetheron portal + app subdomain only
+  // (no vercel/staging/localhost).
   SUPPORTED_PORTAL_PATTERNS: [
+    "https://app.aetheronnode.com/*",
     "https://*.aetheronnode.com/*",
     "https://aetheronnode.com/*",
-    "https://*.vercel.app/*",
-    "http://localhost:3000/*",
-    "http://127.0.0.1:3000/*",
   ],
 
   // Supabase Auth and Persistence Endpoints
@@ -24,10 +24,22 @@ const AETHERON_CONFIG = {
   SUPABASE_AUTH_URL:
     "https://nudkbpzdqeflbiizogwk.supabase.co/auth/v1/token?grant_type=password",
 
-  // Mining Parameters
+  // Node Telemetry Parameters (Uptime Rate / Epoch Points)
   BASE_UPTIME_RATE_PER_MIN: 1.25,
   BANDWIDTH_RATE_PER_MB: 1.5,
   TELEMETRY_INTERVAL_SECONDS: 3,
+
+  // Curated, safe allowlist of public endpoints used for real RTT latency &
+  // stability benchmarking. All three are SAME-ORIGIN paths resolved against the
+  // active portal origin (aetheronnode.com / app.aetheronnode.com), so the host
+  // lock in the build audit is respected — the extension only ever contacts these
+  // fixed same-origin public endpoints and never proxies or routes user traffic.
+  LATENCY_PROBE_PATHS: [
+    "/api/health",
+    "/api/network/stats",
+    "/",
+  ],
+  LATENCY_PROBE_SAMPLES: 3,
 
   // Helper to resolve active portal URL
   resolvePortalOrigin(savedOrigin) {

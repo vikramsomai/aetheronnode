@@ -2,6 +2,13 @@
 
 import { useState, useEffect } from "react";
 import { Wallet, CheckCircle2, Copy, ExternalLink, X, ShieldCheck, AlertCircle, Loader2 } from "lucide-react";
+import { 
+  saveWalletPermanently, 
+  disconnectWalletPermanently, 
+  getPermanentWallet,
+  type StoredWallet 
+} from "@/lib/supabase";
+import { isValidWalletAddress, walletValidationMessage } from "@/lib/wallet";
 
 declare global {
   interface Window {
@@ -25,29 +32,31 @@ export function WalletConnectModal({
   isOpen,
   onClose,
   onWalletConnected,
+  onWalletDisconnected,
+  userId,
 }: {
   isOpen: boolean;
   onClose: () => void;
   onWalletConnected?: (address: string, chain: string) => void;
+  onWalletDisconnected?: () => void;
+  userId?: string;
 }) {
   const [connectingId, setConnectingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [connectedWallet, setConnectedWallet] = useState<{
-    address: string;
-    chain: string;
-    name: string;
-    isReal: boolean;
-  } | null>(null);
+  const [connectedWallet, setConnectedWallet] = useState<StoredWallet | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    const saved = localStorage.getItem("aetheron_wallet") || localStorage.getItem("grass_connected_wallet");
-    if (saved) {
-      try {
-        setConnectedWallet(JSON.parse(saved));
-      } catch (e) {}
-    }
-  }, []);
+    let isMounted = true;
+    getPermanentWallet(userId).then((w) => {
+      if (isMounted && w) {
+        setConnectedWallet(w);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [userId, isOpen]);
 
   if (!isOpen) return null;
 
@@ -63,7 +72,11 @@ export function WalletConnectModal({
         const address = resp.publicKey ? resp.publicKey.toString() : window.solana.publicKey?.toString() || "";
 
         if (address) {
-          // Attempt real signature verification
+          if (!isValidWalletAddress("solana", address)) {
+            setErrorMsg(walletValidationMessage("solana"));
+            setConnectingId(null);
+            return;
+          }
           try {
             const message = new TextEncoder().encode(
               `Aetheron Protocol Authentication\nNode Operator Verification\nAddress: ${address}\nTimestamp: ${Date.now()}`
@@ -73,16 +86,15 @@ export function WalletConnectModal({
             console.log("User signature skipped or cancelled:", signErr);
           }
 
-          const walletData = { address, chain: "solana", name: walletName, isReal: true };
+          const walletData: StoredWallet = { address, chain: "solana", name: walletName, isReal: true };
           setConnectedWallet(walletData);
-          localStorage.setItem("aetheron_wallet", JSON.stringify(walletData));
+          await saveWalletPermanently(userId, walletData);
           if (onWalletConnected) onWalletConnected(address, "solana");
           setConnectingId(null);
           return;
         }
       }
 
-      // If window.solana not present, provide option
       setErrorMsg(`${walletName} wallet extension not found in this browser tab.`);
       setConnectingId(null);
     } catch (err: any) {
@@ -97,13 +109,17 @@ export function WalletConnectModal({
 
     try {
       if (typeof window !== "undefined" && window.ethereum) {
-        // Real EVM provider detected
         const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
         if (accounts && accounts.length > 0) {
           const address = accounts[0];
-          const walletData = { address, chain: "ethereum", name: walletName, isReal: true };
+          if (!isValidWalletAddress("ethereum", address)) {
+            setErrorMsg(walletValidationMessage("ethereum"));
+            setConnectingId(null);
+            return;
+          }
+          const walletData: StoredWallet = { address, chain: "ethereum", name: walletName, isReal: true };
           setConnectedWallet(walletData);
-          localStorage.setItem("aetheron_wallet", JSON.stringify(walletData));
+          await saveWalletPermanently(userId, walletData);
           if (onWalletConnected) onWalletConnected(address, "ethereum");
           setConnectingId(null);
           return;
@@ -118,8 +134,8 @@ export function WalletConnectModal({
     }
   };
 
-  // Instant Sandboxed Testnet Address (Guarantees user is never blocked while testing)
-  const connectSandbox = (chain: "solana" | "ethereum") => {
+  // Instant Sandboxed Testnet Address
+  const connectSandbox = async (chain: "solana" | "ethereum") => {
     let mockAddress = "";
     if (chain === "solana") {
       mockAddress = "AETH" + Math.random().toString(36).substring(2, 8).toUpperCase() + "Node" + Math.random().toString(36).substring(2, 6).toUpperCase();
@@ -127,9 +143,9 @@ export function WalletConnectModal({
       mockAddress = "0x" + Math.random().toString(16).substring(2, 10) + "..." + Math.random().toString(16).substring(2, 6);
     }
 
-    const walletData = { address: mockAddress, chain, name: `Aetheron Testnet (${chain})`, isReal: false };
+    const walletData: StoredWallet = { address: mockAddress, chain, name: `Aetheron Testnet (${chain})`, isReal: false };
     setConnectedWallet(walletData);
-    localStorage.setItem("aetheron_wallet", JSON.stringify(walletData));
+    await saveWalletPermanently(userId, walletData);
     setErrorMsg(null);
     if (onWalletConnected) onWalletConnected(mockAddress, chain);
   };
@@ -141,8 +157,8 @@ export function WalletConnectModal({
       } catch (e) {}
     }
     setConnectedWallet(null);
-    localStorage.removeItem("aetheron_wallet");
-    localStorage.removeItem("grass_connected_wallet");
+    await disconnectWalletPermanently(userId);
+    if (onWalletDisconnected) onWalletDisconnected();
   };
 
   const copyAddress = () => {

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { Shield, Lock, EyeOff, Server, CheckCircle2, ArrowLeft } from "lucide-react";
+import { dashboardHref } from "@/lib/appUrl";
 
 export const metadata = {
   title: "Privacy Policy — Aetheron Node",
-  description: "Official Privacy Policy for Aetheron Node Chrome Extension and decentralized AI bandwidth protocol.",
+  description: "Official Privacy Policy for Aetheron Node Chrome Extension and decentralized web-reliability protocol.",
 };
 
 export default function PrivacyPolicyPage() {
@@ -19,7 +20,7 @@ export default function PrivacyPolicyPage() {
             <span className="font-mono text-sm tracking-wide">AETHERON <span className="text-[#26c764]">PROTOCOL</span></span>
           </Link>
           <Link
-            href="/dashboard"
+            href={dashboardHref()}
             className="text-xs font-medium px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-[#849389] hover:text-white border border-white/10 transition-colors flex items-center gap-1.5"
           >
             <ArrowLeft size={14} /> Back to Dashboard
@@ -34,7 +35,7 @@ export default function PrivacyPolicyPage() {
             Chrome Web Store Compliance
           </span>
           <h1 className="text-3xl font-extrabold tracking-tight mt-3 text-white">Privacy Policy for Aetheron Node</h1>
-          <p className="text-sm text-[#849389] mt-2 font-mono">Effective Date: November 24, 2026 • Version 2.0.0</p>
+          <p className="text-sm text-[#849389] mt-2 font-mono">Effective Date: November 28, 2026 • Version 2.1.1</p>
         </div>
 
         {/* Core Commitments Box */}
@@ -51,8 +52,8 @@ export default function PrivacyPolicyPage() {
             </div>
             <div className="p-4 rounded-xl bg-black/40 border border-white/5 space-y-1.5">
               <Server size={20} className="text-blue-400" />
-              <div className="text-xs font-bold text-white">Encrypted Tunneling</div>
-              <p className="text-[11px] text-[#849389] leading-relaxed">Shared bandwidth routes only authenticated public web queries for verifiable AI model training.</p>
+              <div className="text-xs font-bold text-white">Safe Benchmarking Only</div>
+              <p className="text-[11px] text-[#849389] leading-relaxed">The node only measures latency and stability against a fixed allowlist of public endpoints. It never proxies, tunnels, or routes your traffic.</p>
             </div>
             <div className="p-4 rounded-xl bg-black/40 border border-white/5 space-y-1.5">
               <Shield size={20} className="text-purple-400" />
@@ -66,7 +67,7 @@ export default function PrivacyPolicyPage() {
         <section className="space-y-3">
           <h2 className="text-lg font-bold text-white">1. Single Purpose Specification</h2>
           <p className="text-sm text-[#849389] leading-relaxed">
-            The single purpose of the Aetheron Node Chrome Extension is to allow registered users to connect their computer as a decentralized bandwidth node to the Aetheron DePIN network, share idle internet throughput for public AI training datasets, and monitor their real-time Epoch 1 Genesis mining rewards.
+            The single purpose of the Aetheron Node Chrome Extension is to let registered users connect their computer as a decentralized web-reliability node that measures residential network uptime and the latency/stability of a small allowlist of public endpoints, and to monitor their real-time Epoch 1 Genesis node telemetry and rewards.
           </p>
         </section>
 
@@ -74,7 +75,7 @@ export default function PrivacyPolicyPage() {
         <section className="space-y-3">
           <h2 className="text-lg font-bold text-white">2. Information We Collect</h2>
           <p className="text-sm text-[#849389] leading-relaxed">
-            Aetheron operates under strict data minimization guidelines. We only collect the minimal information necessary to authenticate your node and record your mining rewards:
+            Aetheron operates under strict data minimization guidelines. We only collect the minimal information necessary to authenticate your node and record your Epoch Points:
           </p>
           <ul className="space-y-2 text-sm text-[#849389]">
             <li className="flex items-start gap-2">
@@ -83,11 +84,11 @@ export default function PrivacyPolicyPage() {
             </li>
             <li className="flex items-start gap-2">
               <CheckCircle2 size={16} className="text-[#26c764] shrink-0 mt-0.5" />
-              <span><strong className="text-white">Node Telemetry Counters:</strong> Uptime seconds, bytes of validated bandwidth processed, and network quality score (residential vs. datacenter) needed to compute accurate reward distribution.</span>
+              <span><strong className="text-white">Node Telemetry Counters:</strong> Uptime seconds, measured round-trip latency and packet stability against our public endpoint allowlist, and network quality score (residential vs. datacenter) needed to compute accurate Epoch Points.</span>
             </li>
             <li className="flex items-start gap-2">
               <CheckCircle2 size={16} className="text-[#26c764] shrink-0 mt-0.5" />
-              <span><strong className="text-white">Public IP Classification:</strong> Your public IP type is verified strictly to validate residential eligibility for the 1.0x mining multiplier.</span>
+              <span><strong className="text-white">Public IP Classification:</strong> Your public IP type is verified strictly to validate residential eligibility for the 1.0x Uptime Rate multiplier.</span>
             </li>
           </ul>
         </section>
@@ -105,19 +106,19 @@ export default function PrivacyPolicyPage() {
             <div className="p-4 rounded-xl bg-[#0c120f] border border-white/5 space-y-1">
               <span className="text-xs font-mono font-bold text-[#26c764]">&apos;alarms&apos; Permission:</span>
               <p className="text-xs text-[#849389] leading-relaxed">
-                Used to trigger periodic background telemetry heartbeats every few seconds to sync points balance with the server while the node is actively connected.
+                Used as the Manifest V3 keepalive to trigger periodic background telemetry heartbeats (about every 30 seconds) that sync your points balance with the server while the node is actively connected.
               </p>
             </div>
             <div className="p-4 rounded-xl bg-[#0c120f] border border-white/5 space-y-1">
-              <span className="text-xs font-mono font-bold text-[#26c764]">&apos;activeTab&apos; &amp; &apos;tabs&apos; Permissions:</span>
+              <span className="text-xs font-mono font-bold text-[#26c764]">&apos;tabs&apos; Permission:</span>
               <p className="text-xs text-[#849389] leading-relaxed">
                 Used strictly to enable 1-Click authentication synchronization between open Aetheron Web Dashboard tabs and the extension popup, preventing users from having to re-enter passwords.
               </p>
             </div>
             <div className="p-4 rounded-xl bg-[#0c120f] border border-white/5 space-y-1">
-              <span className="text-xs font-mono font-bold text-[#26c764]">Host Permissions (*.aetheronnode.com, localhost):</span>
+              <span className="text-xs font-mono font-bold text-[#26c764]">Host Permissions (*.aetheronnode.com, *.supabase.co):</span>
               <p className="text-xs text-[#849389] leading-relaxed">
-                Required to transmit node status queries and telemetry heartbeats strictly to our authenticated backend API endpoints.
+                Required to transmit node status queries and telemetry heartbeats strictly to our authenticated backend API on aetheronnode.com, and to refresh your Supabase authentication session. No other hosts are contacted.
               </p>
             </div>
           </div>
@@ -139,9 +140,20 @@ export default function PrivacyPolicyPage() {
           </div>
         </section>
 
-        {/* Section 5: Contact & Inquiries */}
+        {/* Section 5: Points Disclaimer */}
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold text-white">5. Aether Points Disclaimer</h2>
+          <p className="text-sm text-[#849389] leading-relaxed">
+            Aether Points are Epoch 1 testnet/loyalty points awarded for measured node uptime and
+            public-endpoint latency benchmarking. They are provided for testing and engagement only,
+            carry no guaranteed cash or token value, and do not represent any investment, security,
+            or promise of future compensation.
+          </p>
+        </section>
+
+        {/* Section 6: Contact & Inquiries */}
         <section className="space-y-3 pt-4 border-t border-white/[0.08]">
-          <h2 className="text-lg font-bold text-white">5. Contact &amp; Support</h2>
+          <h2 className="text-lg font-bold text-white">6. Contact &amp; Support</h2>
           <p className="text-sm text-[#849389]">
             If you have questions about this Privacy Policy or wish to request data deletion, contact us at:
           </p>
@@ -157,7 +169,7 @@ export default function PrivacyPolicyPage() {
           <p>© 2026 Aetheron Protocol Foundation. All rights reserved.</p>
           <div className="flex items-center gap-6">
             <Link href="/privacy" className="hover:text-white transition-colors underline">Privacy Policy</Link>
-            <Link href="/dashboard" className="hover:text-white transition-colors">Web Portal</Link>
+            <Link href={dashboardHref()} className="hover:text-white transition-colors">Web Portal</Link>
           </div>
         </div>
       </footer>

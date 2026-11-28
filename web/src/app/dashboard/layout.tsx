@@ -6,12 +6,50 @@ import { usePathname, useRouter } from "next/navigation";
 import { Network, LayoutDashboard, Settings, Gift, Clock, LogOut, Loader2, User, Wallet } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { signOut, supabase } from "@/lib/supabase";
+import { signOut, supabase, getPermanentWallet, saveWalletPermanently } from "@/lib/supabase";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 import { WalletConnectModal } from "@/components/WalletConnectModal";
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
+}
+
+// Live countdown to the next Epoch boundary (first day of next month, UTC),
+// with the Epoch 2 "2.0x Pioneer Boost" callout.
+function EpochCountdown() {
+  const [label, setLabel] = useState<string>("Calculating...");
+
+  useEffect(() => {
+    const tick = () => {
+      const now = new Date();
+      const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0));
+      let ms = next.getTime() - now.getTime();
+      if (ms < 0) ms = 0;
+      const totalSec = Math.floor(ms / 1000);
+      const d = Math.floor(totalSec / 86400);
+      const h = Math.floor((totalSec % 86400) / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      setLabel(
+        `${d}d ${h.toString().padStart(2, "0")}h ${m
+          .toString()
+          .padStart(2, "0")}m ${s.toString().padStart(2, "0")}s`
+      );
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  return (
+    <div className="border-b border-white/[0.06] bg-gradient-to-r from-[#26c764]/[0.08] to-transparent px-6 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 z-10">
+      <span className="text-[11px] text-[#83948a] flex items-center gap-2">
+        <Clock size={12} className="text-[#26c764]" />
+        Epoch 2 begins in <span className="font-mono text-[#f2f7f4] tabular-nums">{label}</span>
+      </span>
+      <span className="text-[11px] font-semibold text-[#26c764]">2.0x Pioneer Boost for early operators</span>
+    </div>
+  );
 }
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -23,12 +61,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [walletModalOpen, setWalletModalOpen] = useState(false);
 
   useEffect(() => {
+    let isMounted = true;
+
     supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!isMounted) return;
       if (!session?.user) {
         setUser(null);
         router.push("/login");
       } else {
         setUser(session.user);
+        getPermanentWallet(session.user.id).then((w) => {
+          if (isMounted && w) setWallet(w);
+        });
       }
       setLoading(false);
     });
@@ -36,23 +80,27 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!isMounted) return;
       if (!session?.user) {
         setUser(null);
         router.push("/login");
       } else {
         setUser(session.user);
+        getPermanentWallet(session.user.id).then((w) => {
+          if (isMounted && w) setWallet(w);
+        });
       }
       setLoading(false);
     });
 
-    const saved = localStorage.getItem("aetheron_connected_wallet") || localStorage.getItem("grass_connected_wallet");
-    if (saved) {
-      try {
-        setWallet(JSON.parse(saved));
-      } catch (e) {}
-    }
+    getPermanentWallet().then((w) => {
+      if (isMounted && w) setWallet(w);
+    });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
   }, [router]);
 
   const handleLogout = async () => {
@@ -85,27 +133,37 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <WalletConnectModal 
         isOpen={walletModalOpen}
         onClose={() => setWalletModalOpen(false)}
+        userId={user?.id}
         onWalletConnected={(addr, chain) => {
-          setWallet({ address: addr, chain, name: "Wallet" });
+          const w = { address: addr, chain, name: "Wallet" };
+          setWallet(w);
+          if (user?.id) {
+            saveWalletPermanently(user.id, w);
+          }
           setWalletModalOpen(false);
+        }}
+        onWalletDisconnected={() => {
+          setWallet(null);
         }}
       />
 
       {/* Sidebar */}
-      <aside className="w-64 border-r border-white/10 bg-black/40 flex flex-col hidden md:flex backdrop-blur-xl relative z-20">
-        <div className="p-6">
+      <aside className="w-64 border-r border-white/[0.08] bg-[#0e1310] flex flex-col hidden md:flex relative z-20">
+        <div className="p-6 pb-5">
           <Link href="/" className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary to-emerald-400 flex items-center justify-center text-black shadow-[0_0_20px_-3px_rgba(46,160,67,0.5)]">
-              <Network size={22} />
-            </div>
+            <img 
+              src="/logo.svg" 
+              alt="Aetheron Protocol" 
+              className="w-8 h-8 rounded-lg object-contain"
+            />
             <div>
-              <span className="text-lg font-bold tracking-tight">Aetheron</span>
-              <span className="text-xs text-primary block font-medium">Protocol</span>
+              <span className="text-base font-semibold tracking-tight text-white block leading-tight">Aetheron</span>
+              <span className="text-[11px] text-[#83948a] block font-medium">Protocol</span>
             </div>
           </Link>
         </div>
 
-        <nav className="flex-1 px-4 py-4 space-y-1.5">
+        <nav className="flex-1 px-3 py-2 space-y-1">
           {navLinks.map((link) => {
             const Icon = link.icon;
             const isActive = pathname === link.href;
@@ -114,58 +172,51 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 key={link.href}
                 href={link.href}
                 className={cn(
-                  "flex items-center gap-3 px-4 py-3 rounded-xl font-medium transition-all duration-300 relative overflow-hidden group",
+                  "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
                   isActive
-                    ? "text-primary bg-primary/10"
-                    : "text-muted-foreground hover:bg-white/5 hover:text-foreground"
+                    ? "text-[#f2f7f4] bg-white/[0.07]"
+                    : "text-[#83948a] hover:bg-white/[0.04] hover:text-[#f2f7f4]"
                 )}
               >
-                {isActive && (
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-primary rounded-r-full" />
-                )}
-                <Icon size={18} className={cn(isActive ? "text-primary" : "group-hover:text-foreground transition-colors")} />
+                <Icon size={16} className={cn(isActive ? "text-[#26c764]" : "text-[#83948a]")} />
                 {link.label}
               </Link>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-white/10 bg-black/20">
-          <Link href="/dashboard/profile" className="flex items-center gap-3 px-4 py-3 mb-2 bg-white/5 rounded-xl border border-white/10 hover:border-primary/30 transition-colors">
-            <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-primary to-emerald-300 p-[2px] shadow-[0_0_10px_rgba(46,160,67,0.2)]">
-              <div className="w-full h-full bg-black rounded-full flex items-center justify-center">
-                <span className="text-xs font-bold text-primary font-mono">
-                  {user?.email?.charAt(0).toUpperCase() || "G"}
-                </span>
-              </div>
+        <div className="p-3 border-t border-white/[0.08]">
+          <Link href="/dashboard/profile" className="flex items-center gap-3 px-3 py-2.5 mb-1.5 rounded-lg border border-white/[0.06] hover:bg-white/[0.04] transition-colors">
+            <div className="w-8 h-8 rounded-full bg-white/[0.08] flex items-center justify-center text-xs font-medium text-[#f2f7f4]">
+              {user?.email?.charAt(0).toUpperCase() || "O"}
             </div>
-            <div className="flex flex-col overflow-hidden">
-              <span className="text-sm font-semibold truncate" title={user?.email || "Aetheron Node"}>
+            <div className="flex flex-col overflow-hidden text-xs">
+              <span className="font-medium text-[#f2f7f4] truncate" title={user?.email || "Aetheron Node"}>
                 {user?.email?.split("@")[0] || "Operator"}
               </span>
-              <span className="text-xs text-primary flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" /> Synced Node
+              <span className="text-[11px] text-[#83948a] flex items-center gap-1.5 mt-0.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#26c764]" /> Synced
               </span>
             </div>
           </Link>
           <button 
             onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl font-medium text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors group"
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[#83948a] hover:bg-red-500/10 hover:text-red-400 transition-colors"
           >
-            <LogOut size={16} className="group-hover:text-destructive transition-colors" />
+            <LogOut size={14} />
             Sign Out
           </button>
         </div>
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 flex flex-col relative overflow-hidden bg-[#090c0a]">
-        <header className="h-16 border-b border-white/[0.08] flex items-center justify-between px-8 bg-[#111613] z-10 sticky top-0">
+      <main className="flex-1 flex flex-col relative overflow-hidden bg-[#0b0f0d] min-w-0">
+        <header className="h-14 border-b border-white/[0.08] flex items-center justify-between px-6 bg-[#0e1310] z-10 sticky top-0">
           <div className="flex items-center gap-3">
-            <h1 className="text-base font-semibold text-foreground">
-              Aetheron Protocol Dashboard
+            <h1 className="text-sm font-medium text-[#f2f7f4]">
+              Dashboard
             </h1>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+            <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-white/[0.06] text-[#83948a] border border-white/[0.06]">
               Epoch 1
             </span>
           </div>
@@ -173,26 +224,39 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             {/* Wallet Connect Trigger */}
             <button
               onClick={() => setWalletModalOpen(true)}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all border active:scale-95 ${
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border ${
                 wallet 
-                  ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/20" 
-                  : "bg-white/5 text-muted-foreground border-white/10 hover:border-primary/30 hover:text-foreground"
+                  ? "bg-white/[0.06] text-[#26c764] border-white/[0.1] hover:bg-white/[0.09]" 
+                  : "bg-white/[0.04] text-[#83948a] border-white/[0.08] hover:text-[#f2f7f4] hover:bg-white/[0.07]"
               }`}
             >
-              <Wallet size={14} className={wallet ? "text-primary" : "text-muted-foreground"} />
+              <Wallet size={13} className={wallet ? "text-[#26c764]" : "text-[#83948a]"} />
               {wallet ? `${wallet.address.slice(0, 4)}...${wallet.address.slice(-4)}` : "Connect Wallet"}
             </button>
 
-            <div className="hidden sm:flex items-center gap-2 bg-white/5 border border-white/10 px-3.5 py-1.5 rounded-full">
-              <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-              <span className="text-xs font-medium text-foreground/80">Residential Pool: Active</span>
+            <div className="hidden sm:flex items-center gap-2 bg-white/[0.04] border border-white/[0.06] px-3 py-1.5 rounded-lg">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#26c764]" />
+              <span className="text-xs text-[#83948a]">Residential Pool Active</span>
             </div>
           </div>
         </header>
-        
-        <div className="flex-1 overflow-auto p-4 md:p-8 z-10 scroll-smooth">
+
+        <EpochCountdown />
+
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-8 z-10 scroll-smooth min-w-0">
           {children}
         </div>
+
+        {/* Compliance & transparency disclosure (always visible) */}
+        <footer className="border-t border-white/[0.06] bg-[#0e1310] px-6 py-2.5 text-[11px] leading-relaxed text-[#83948a] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 z-10">
+          <span>
+            Node measures uptime &amp; public-endpoint latency only — no proxy or traffic routing.
+            Aether Points are testnet/loyalty points with no guaranteed cash value.
+          </span>
+          <Link href="/privacy" className="text-[#26c764] hover:underline shrink-0">
+            Privacy &amp; Disclosures
+          </Link>
+        </footer>
       </main>
     </div>
   );

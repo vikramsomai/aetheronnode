@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16A34A"/>
+      <stop offset="1" stop-color="#22C55E"/>
+    </linearGradient>
+    <clipPath id="c"><rect x="4" y="4" width="120" height="120" rx="26" ry="26"/></clipPath>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="26" ry="26" fill="url(#g)"/>
+  <g clip-path="url(#c)">
+    <rect x="5" y="5" width="118" height="118" rx="25" ry="25" fill="none" stroke="#4ADE80" stroke-opacity="0.85" stroke-width="1.5"/>
+  </g>
+  <text x="64" y="64" text-anchor="middle" dominant-baseline="central"
+        font-family="'Segoe UI', Arial, Helvetica, sans-serif" font-weight="800"
+        font-size="84" fill="#050A07">Æ</text>
+</svg>
