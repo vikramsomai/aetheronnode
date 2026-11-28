@@ -3,8 +3,33 @@ import { Shield, Lock, EyeOff, Server, CheckCircle2, ArrowLeft } from "lucide-re
 import { dashboardHref } from "@/lib/appUrl";
 
 export const metadata = {
-  title: "Privacy Policy — Aetheron Node",
-  description: "Official Privacy Policy for Aetheron Node Chrome Extension and decentralized web-reliability protocol.",
+  title: "Privacy Policy — Aetheron Node & Web Reliability Protocol",
+  description:
+    "Official Privacy Policy for Aetheron Node Chrome Extension and decentralized web-reliability protocol. Zero proxying, zero browsing inspection.",
+  alternates: {
+    canonical: "https://aetheronnode.com/privacy",
+  },
+  openGraph: {
+    title: "Privacy Policy — Aetheron Node & Web Reliability Protocol",
+    description: "Learn about Aetheron's zero-proxy architecture and zero-user-data privacy guarantees.",
+    url: "https://aetheronnode.com/privacy",
+    siteName: "Aetheron Protocol",
+    images: [
+      {
+        url: "https://aetheronnode.com/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "Aetheron Node Privacy Policy",
+      },
+    ],
+    type: "article",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Privacy Policy — Aetheron Node",
+    description: "Zero proxying and zero user-data collection in Aetheron Node.",
+    images: ["https://aetheronnode.com/og-image.png"],
+  },
 };
 
 export default function PrivacyPolicyPage() {

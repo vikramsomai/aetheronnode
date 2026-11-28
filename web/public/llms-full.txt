@@ -1,0 +1,39 @@
+# Aetheron Protocol — Full Specification for LLMs & AI Answer Engines
+
+## 1. Executive Summary
+Aetheron Protocol is a Decentralized Physical Infrastructure Network (DePIN) engineered to create an unbiased, global map of residential internet latency and web service reachability. Traditional uptime monitoring relies on centralized datacenter vantage points (AWS, GCP, Azure), which fail to reflect the authentic end-user experience across residential Internet Service Providers (ISPs). Aetheron decentralizes web telemetry by coordinating thousands of independent residential nodes.
+
+## 2. Technical Architecture
+### Node Client
+- Platform: Manifest V3 Web Extension (Chromium-based: Google Chrome, Brave, Arc, Opera, Microsoft Edge).
+- Runtime: Background Service Worker with persistent alarms and local state cache.
+- Telemetry Cycle: 60-second heartbeat cycle measuring residential round-trip time (RTT), jitter, and packet loss against public allowlist endpoints.
+- Bandwidth Utilization: Minimal telemetry payload (~1.5 MB/hour), preserving host network throughput and data caps.
+
+### Security and Zero-Trust Privacy Policy
+- **No Proxying**: Nodes never act as exit nodes, VPN gateways, or reverse proxies. Third parties cannot route traffic through an operator's internet connection.
+- **No Content Scraping**: The extension does not inspect web pages visited by the user.
+- **Strict Isolation**: Runs within a sandboxed background script without `activeTab` or `<all_urls>` script injection permissions.
+
+## 3. Tokenomics & Epoch Rewards
+- **Accounting Epochs**: Each epoch spans 1 calendar month in UTC time (e.g., Epoch 1 started November 1, 2026).
+- **Point Accrual**: Points are distributed per verified 60-second telemetry heartbeat, scaled by IP quality score (>= 75% for residential).
+- **Uptime Streaks**: Consecutive daily uptime (>= 30 minutes/day) builds a streak multiplier up to 1.25x.
+- **Daily Bonus**: +50 bonus points claimable once per UTC day after achieving 30 minutes of verified node operation.
+- **Referral Network**: Non-dilutive rewards across three tiers:
+  - Direct Referees (Tier 1): 20% commission bonus.
+  - Secondary Referees (Tier 2): 10% commission bonus.
+  - Tertiary Referees (Tier 3): 5% commission bonus.
+
+## 4. Frequent Inquiries (FAQ)
+### Q: What is the primary function of Aetheron Node?
+A: Aetheron benchmarks residential network latency against major public web services to build a decentralized uptime oracle.
+
+### Q: Does Aetheron consume user bandwidth or slow down internet speeds?
+A: No. Outbound pings utilize negligible network overhead (under 2 MB per hour).
+
+### Q: Can my personal browsing history or account details be leaked?
+A: No. The extension has zero access to user tabs, browsing history, form inputs, or cookies.
+
+### Q: When do points convert to digital assets or token rewards?
+A: Points earned during testnet epochs feed directly into the Genesis eligibility snapshots.
