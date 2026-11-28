@@ -33,6 +33,14 @@ function isPassthrough(pathname: string): boolean {
 }
 
 export function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+
+  // The OAuth callback must pass through untouched on EVERY host so the ?code=...
+  // query string and the PKCE cookies are never altered by a rewrite/redirect.
+  if (pathname === "/auth/callback") {
+    return NextResponse.next();
+  }
+
   const host = (
     request.headers.get("x-forwarded-host") ||
     request.headers.get("host") ||
@@ -42,7 +50,6 @@ export function proxy(request: NextRequest) {
     .trim()
     .toLowerCase();
 
-  const { pathname, search } = request.nextUrl;
   const pathAndQuery = `${pathname}${search}`;
 
   // Rule E: any raw *.vercel.app host (production preview/deployment URLs) is

@@ -22,14 +22,29 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
 // default host-only cookie is used.
 const isProd = process.env.NODE_ENV === "production";
 
+// Cookie options for the PKCE code_verifier + session. In production on the
+// *.aetheronnode.com hosts we scope cookies to the parent domain so the browser
+// client (which writes the code_verifier) and the server /auth/callback route
+// (which reads it and writes the session) agree on the same cookie jar. On
+// localhost we use the default host-only cookie (a parent-domain cookie cannot
+// be set there). `secure` follows the actual page protocol.
+const hostname = typeof window !== "undefined" ? window.location.hostname : "";
+const isHttps = typeof window !== "undefined" && window.location.protocol === "https:";
+const cookieOptions = isProd
+  ? {
+      domain: hostname.endsWith("aetheronnode.com") ? ".aetheronnode.com" : undefined,
+      path: "/",
+      sameSite: "lax" as const,
+      secure: isHttps,
+    }
+  : undefined;
+
 export const supabase = createBrowserClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
     flowType: "pkce",
     detectSessionInUrl: false, // the server /auth/callback route handles the code exchange
   },
-  cookieOptions: isProd
-    ? { domain: ".aetheronnode.com", path: "/", sameSite: "lax", secure: true }
-    : undefined,
+  cookieOptions,
 });
 
 // Server-side client scoped to a user's JWT so RLS (auth.uid() = user_id) applies.
