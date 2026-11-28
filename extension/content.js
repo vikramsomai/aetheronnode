@@ -124,7 +124,7 @@ window.addEventListener("message", (event) => {
       event.data.type === "AETHERON_AUTH_LOGOUT")
   ) {
     lastSyncedPayloadStr = null;
-    chrome.runtime.sendMessage({ action: "logout" });
+    chrome.runtime.sendMessage({ action: "logout", source: "web" });
   }
 });
 

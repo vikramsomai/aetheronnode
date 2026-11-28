@@ -225,12 +225,23 @@ function sendTelemetry(state) {
       })
       .then((data) => {
         if (data?.node) {
-          const serverTotal = data.total_points ?? data.node.epochEarnings ?? s.totalPoints ?? 0;
+          // Only trust the server total when the write actually PERSISTED to Postgres
+          // (data.persisted === true). A non-persisted response is the per-instance
+          // in-memory fallback, which is unreliable and resets — never let it lower
+          // the stored total. Even when persisted, keep the max so a transient low
+          // read can never wipe accrued points.
+          const persisted = data.persisted === true;
+          const serverTotal = data.total_points ?? data.node.epochEarnings ?? 0;
+          const nextTotal = persisted
+            ? Math.max(s.totalPoints || 0, serverTotal)
+            : s.totalPoints || 0;
+          const nextToday = persisted
+            ? Math.max(s.todayPoints || 0, data.today_points ?? data.todayPoints ?? 0)
+            : s.todayPoints || 0;
           chrome.storage.local.set({
-            // Canonical authoritative totals from the server (never reset to 0).
-            totalPoints: serverTotal,
-            epochEarnings: serverTotal, // mirror for legacy readers
-            todayPoints: data.today_points ?? data.todayPoints ?? s.todayPoints ?? 0,
+            totalPoints: nextTotal,
+            epochEarnings: nextTotal, // mirror for legacy readers
+            todayPoints: nextToday,
             uptimeSeconds: Math.max(s.uptimeSeconds || 0, data.uptime_seconds ?? data.node.uptimeSeconds ?? 0),
             dataProcessedMB: Math.max(s.dataProcessedMB || 0, data.node.dataProcessedMB || 0),
             networkQuality: data.network_quality ?? data.node.networkQuality ?? s.networkQuality ?? 0,
@@ -333,14 +344,18 @@ async function probeLatency(state) {
   const avg = rtts.reduce((a, b) => a + b, 0) / rtts.length;
   const variance = rtts.reduce((a, b) => a + (b - avg) * (b - avg), 0) / rtts.length;
   const stddev = Math.sqrt(variance);
-  // Stability: 100 when jitter is low relative to mean latency, scaled by the
-  // success rate (successful probes / attempted probes).
+  // Quality is REACHABILITY-DOMINANT so a healthy node that successfully probes the
+  // allowlist scores high (>=75) and accrues points in lockstep with uptime. A node
+  // that actually fails probes (low success rate) or has very high latency still
+  // scores low and is gated. The previous jitter-only formula tanked below 75 under
+  // normal RTT variance, so uptime climbed while points stayed at 0.
   const attempted = paths.length * samples;
-  const successRate = rtts.length / attempted;
-  const jitterScore = 100 - (stddev / Math.max(avg, 1)) * 100;
+  const successRate = rtts.length / attempted; // 0..1 reachability
+  // Latency score: 100 at <=100ms, tapering to 0 at >=1100ms.
+  const latencyScore = Math.max(0, 100 - Math.max(0, avg - 100) / 10);
   const stability = Math.max(
     0,
-    Math.min(100, Math.round(jitterScore * successRate))
+    Math.min(100, Math.round(successRate * (0.75 * 100 + 0.25 * latencyScore)))
   );
   return {
     latencyMs: Math.round(avg),
@@ -439,6 +454,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 
   if (request.action === "logout") {
+    // Only a logout initiated INSIDE the extension popup may clear the session.
+    // Web-tab logouts (content.js tags source:"web") are ignored so a different
+    // account signing out on the dashboard never stops this extension's node.
+    if (request.source === "web") {
+      sendResponse({ status: "ignored" });
+      return true;
+    }
     stopNode();
     chrome.storage.local.set(
       {
@@ -450,6 +472,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         userEmail: null,
         referralCode: null,
         isConnected: false,
+        webMismatchEmail: null,
       },
       () => {
         console.log("⚡ Aetheron Node logged out");
@@ -466,51 +489,79 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     let tokenExpiresAt = request.payload.tokenExpiresAt || request.payload.expiresAt || 0;
     if (tokenExpiresAt && tokenExpiresAt < 1e12) tokenExpiresAt *= 1000;
 
-    if (userEmail && (userId || token)) {
-      const updateData = {
-        isAuthenticated: true,
-        token: token || null,
-        refreshToken: refreshToken || null,
-        tokenExpiresAt: tokenExpiresAt || 0,
-        userId: userId || null,
-        userEmail,
-        referralCode:
-          referralCode || `AETH-${(userId || "VIP99").slice(0, 6).toUpperCase()}`,
-      };
+    const incomingUserId = userId || null;
+    const valid = Boolean(userEmail && (incomingUserId || token));
 
-      if (portalOrigin && typeof portalOrigin === "string" && isAllowedPortalOrigin(portalOrigin)) {
-        updateData.portalOrigin = portalOrigin;
+    chrome.storage.local.get(null, (stored) => {
+      const storedUserId = stored.userId || null;
+
+      // Empty/invalid payload: only clear when logged out or it targets the SAME
+      // account. Never clear a different logged-in account from a stray web event.
+      if (!valid) {
+        if (!storedUserId || storedUserId === incomingUserId) {
+          stopNode();
+          chrome.storage.local.set(
+            {
+              isAuthenticated: false, token: null, refreshToken: null,
+              tokenExpiresAt: 0, userId: null, userEmail: null,
+              referralCode: null, isConnected: false, webMismatchEmail: null,
+            },
+            () => sendResponse({ status: "unauthenticated" })
+          );
+        } else {
+          sendResponse({ status: "ignored_mismatch", userEmail: stored.userEmail });
+        }
+        return;
       }
 
-      chrome.storage.local.set(updateData, () => {
-        console.log(
-          "⚡ Synced Aetheron user session:",
+      const adoptOrUpdate = (status) => {
+        const updateData = {
+          isAuthenticated: true,
+          token: token || null,
+          refreshToken: refreshToken || null,
+          tokenExpiresAt: tokenExpiresAt || 0,
+          userId: incomingUserId,
           userEmail,
-          "Portal:",
-          updateData.portalOrigin || "default"
-        );
-        if (updateData.isConnected) startNode();
-        sendResponse({ status: "synced", userEmail });
-      });
-    } else {
-      // Discard auth if empty payload received
-      stopNode();
-      chrome.storage.local.set(
-        {
-          isAuthenticated: false,
-          token: null,
-          refreshToken: null,
-          tokenExpiresAt: 0,
-          userId: null,
-          userEmail: null,
-          referralCode: null,
-          isConnected: false,
-        },
-        () => {
-          sendResponse({ status: "unauthenticated" });
+          isConnected: true, // auto-connect so heartbeats run and points accrue
+          webMismatchEmail: null,
+          referralCode:
+            referralCode || `AETH-${(incomingUserId || "VIP99").slice(0, 6).toUpperCase()}`,
+        };
+        if (portalOrigin && typeof portalOrigin === "string" && isAllowedPortalOrigin(portalOrigin)) {
+          updateData.portalOrigin = portalOrigin;
         }
-      );
-    }
+        chrome.storage.local.set(updateData, () => {
+          console.log("⚡ Synced Aetheron user session:", userEmail, "->", status);
+          startNode();
+          sendResponse({ status, userEmail });
+        });
+      };
+
+      // 1) Logged out -> adopt the incoming web session automatically.
+      if (!storedUserId) {
+        adoptOrUpdate("synced");
+        return;
+      }
+
+      // 2) Same account -> silently refresh tokens, keep heartbeats running.
+      if (storedUserId === incomingUserId) {
+        chrome.storage.local.set(
+          { token: token || stored.token, refreshToken: refreshToken || stored.refreshToken, tokenExpiresAt: tokenExpiresAt || stored.tokenExpiresAt, webMismatchEmail: null },
+          () => {
+            startNode();
+            sendResponse({ status: "synced", userEmail });
+          }
+        );
+        return;
+      }
+
+      // 3) DIFFERENT account on the web -> DO NOT overwrite or stop. Keep earning
+      // for the extension's account; surface a non-intrusive notice for the popup.
+      chrome.storage.local.set({ webMismatchEmail: userEmail }, () => {
+        console.log("⚡ Web account differs; keeping extension account", stored.userEmail);
+        sendResponse({ status: "mismatch", userEmail: stored.userEmail, webMismatchEmail: userEmail });
+      });
+    });
     return true;
   }
 });

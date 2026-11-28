@@ -52,7 +52,7 @@ class AetheronPopup {
           const authChanged =
             Boolean(data.isAuthenticated) !== Boolean(this.state.isAuthenticated) ||
             data.userEmail !== this.state.userEmail;
-          this.state = { ...this.state, ...data };
+          this.mergeMonotonic(data);
           if (authChanged) {
             this.renderView();
           } else if (this.state.isAuthenticated) {
@@ -61,6 +61,19 @@ class AetheronPopup {
         }
       });
     }, 1000);
+  }
+
+  // Merge incoming storage state but NEVER lower the monotonic counters. This is the
+  // guard that stops the popup value from resetting when a stale/zero value arrives.
+  mergeMonotonic(data) {
+    const prevTotal = this.state.totalPoints || 0;
+    const prevUptime = this.state.uptimeSeconds || 0;
+    const prevToday = this.state.todayPoints || 0;
+    this.state = { ...this.state, ...data };
+    this.state.totalPoints = Math.max(prevTotal, data.totalPoints || 0);
+    this.state.epochEarnings = Math.max(prevTotal, data.epochEarnings ?? data.totalPoints ?? 0);
+    this.state.uptimeSeconds = Math.max(prevUptime, data.uptimeSeconds || 0);
+    this.state.todayPoints = Math.max(prevToday, data.todayPoints || 0);
   }
 
   async loadStoredData() {
@@ -114,6 +127,13 @@ class AetheronPopup {
       googleBtn.addEventListener("click", () => {
         chrome.tabs.create({ url: `${this.getPortalOrigin()}/login` });
       });
+    }
+
+    // Switch to Web Account: pull the web tab's session and adopt it (overwrites the
+    // current extension account on explicit user action only).
+    const switchBtn = document.getElementById("web-switch-btn");
+    if (switchBtn) {
+      switchBtn.addEventListener("click", () => this.attemptAutoSyncFromTabs(false));
     }
 
     // Portal link in header
@@ -191,9 +211,11 @@ class AetheronPopup {
     // Chrome Storage change listener
     chrome.storage.onChanged.addListener((changes, namespace) => {
       if (namespace === "local") {
+        const patch = {};
         for (const [key, change] of Object.entries(changes)) {
-          this.state[key] = change.newValue;
+          patch[key] = change.newValue;
         }
+        this.mergeMonotonic(patch);
         if ("isAuthenticated" in changes || "userId" in changes) {
           this.renderView();
         } else if (this.state.isAuthenticated) {
@@ -425,6 +447,7 @@ class AetheronPopup {
       refreshToken: payload.refreshToken || "",
       userId: payload.userId || payload.uid || "user-aeth",
       userEmail: payload.userEmail || payload.email || "node@aetheronnode.com",
+      webMismatchEmail: null,
       referralCode:
         payload.referralCode ||
         `AETH-${(payload.userId || payload.uid || "NODE").slice(0, 6).toUpperCase()}`,
@@ -497,11 +520,16 @@ class AetheronPopup {
       if (res.ok) {
         const data = await res.json();
         if (data.node) {
-          const serverTotal = data.totalPoints ?? data.node.epochEarnings ?? this.state.totalPoints ?? 0;
+          // Authoritative server total, but never let a transient/again-zero DB read
+          // overwrite a higher locally-accrued value (prevents the "reset on reopen").
+          const serverTotal = Math.max(
+            this.state.totalPoints || 0,
+            data.totalPoints ?? data.node.epochEarnings ?? 0
+          );
           const updates = {
             totalPoints: serverTotal,
             epochEarnings: serverTotal,
-            todayPoints: data.todayPoints ?? this.state.todayPoints,
+            todayPoints: Math.max(this.state.todayPoints || 0, data.todayPoints ?? 0),
             uptimeSeconds: Math.max(this.state.uptimeSeconds || 0, data.node.uptimeSeconds ?? 0),
             dataProcessedMB: data.node.dataProcessedMB ?? this.state.dataProcessedMB,
             networkQuality: data.node.networkQuality ?? this.state.networkQuality,
@@ -571,9 +599,23 @@ class AetheronPopup {
       userEmailEl.textContent = this.state.userEmail || "Active Node";
     }
 
+    // Non-intrusive notice when the web dashboard is signed into a different
+    // account. The extension keeps earning for ITS account regardless.
+    const mismatch = document.getElementById("web-mismatch-notice");
+    const mismatchText = document.getElementById("web-mismatch-text");
+    if (mismatch && mismatchText) {
+      if (this.state.webMismatchEmail && this.state.webMismatchEmail !== this.state.userEmail) {
+        mismatchText.textContent =
+          `Web dashboard is signed into ${this.state.webMismatchEmail} — extension remains linked to ${this.state.userEmail}.`;
+        mismatch.style.display = "block";
+      } else {
+        mismatch.style.display = "none";
+      }
+    }
+
     if (envBadge) {
       const isLocal = (this.state.portalOrigin || "").includes("localhost");
-      envBadge.textContent = isLocal ? "Aetheron Devnet (Local)" : "Aetheron Mainnet v2.1.6";
+      envBadge.textContent = isLocal ? "Aetheron Devnet (Local)" : "Aetheron Mainnet v2.1.9";
     }
 
     if (earningsEl) {

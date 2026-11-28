@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Aetheron Node — Web Reliability Protocol",
-  "version": "2.1.6",
+  "version": "2.1.9",
   "description": "Companion for the Aetheron Node dashboard. Benchmark residential uptime and public-endpoint latency, and view Epoch 1 rewards.",
   "action": {
     "default_popup": "popup.html",

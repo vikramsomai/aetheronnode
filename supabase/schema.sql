@@ -405,6 +405,7 @@ DECLARE
     v_uptime     BIGINT := 0;
     v_data       NUMERIC := 0;
     v_quality    NUMERIC;
+    v_quality_factor NUMERIC := 0.5;
     v_up_pts     NUMERIC := 0;
     v_net_pts    NUMERIC := 0;
     v_total      NUMERIC := 0;
@@ -446,17 +447,18 @@ BEGIN
     v_total := round(v_up_pts + v_net_pts, 2);
 
     INSERT INTO public.node_telemetry AS t (
-        node_id, user_id, device_id, device_name, device_type, ip_address, ip_type,
+        node_id, user_id, user_email, device_id, device_name, device_type, ip_address, ip_type,
         network_quality, is_connected, uptime_seconds, data_processed_mb,
         uptime_points, network_points, total_points, mining_rate_per_min, last_ping, updated_at
     ) VALUES (
-        v_node_id, p_user_id, p_device_id, p_device_name, p_device_type,
+        v_node_id, p_user_id, (SELECT email FROM public.profiles WHERE id = p_user_id), p_device_id, p_device_name, p_device_type,
         COALESCE(NULLIF(p_ip_address, ''), '127.0.0.1'), p_ip_type,
         v_quality, p_is_connected, v_uptime, v_data, v_up_pts, v_net_pts, v_total,
-        CASE WHEN p_is_connected THEN round(1.25 * (v_quality / 100.0), 2) ELSE 0 END,
+        CASE WHEN p_is_connected THEN round(1.25 * v_quality_factor, 2) ELSE 0 END,
         now(), now()
     )
     ON CONFLICT (node_id) DO UPDATE SET
+        user_email        = COALESCE(NULLIF(node_telemetry.user_email, ''), EXCLUDED.user_email),
         device_name       = EXCLUDED.device_name,
         device_type       = EXCLUDED.device_type,
         ip_address        = EXCLUDED.ip_address,
@@ -602,6 +604,7 @@ DECLARE
     v_uptime     BIGINT := 0;
     v_data       NUMERIC := 0;
     v_quality    NUMERIC;
+    v_quality_factor NUMERIC := 0.5;
     v_up_pts     NUMERIC := 0;
     v_net_pts    NUMERIC := 0;
     v_total      NUMERIC := 0;
@@ -652,28 +655,35 @@ BEGIN
         v_data   := GREATEST(COALESCE(p_added_mb, 0), 0);
     END IF;
 
-    IF p_is_connected AND v_quality >= 75 AND p_ip_type = 'residential' THEN
-        v_up_pts  := round((v_uptime / 60.0) * 1.25 * (v_quality / 100.0) * v_streak_mult, 1);
-        v_net_pts := round(v_data * 1.5 * (v_quality / 100.0), 1);
+    -- Award points whenever the node is connected and elapsed>0, scaled by a
+    -- quality factor with a 0.25 FLOOR (NO hard 75 cutoff). v_up_delta is THIS
+    -- tick's earned uptime points; cumulative node points add it to the previous
+    -- total so uptime_points/total_points never get stuck at 0 below quality 75.
+    v_quality_factor := GREATEST(0.25, LEAST(1.0, COALESCE(p_quality, 50) / 100.0));
+    IF p_is_connected AND v_elapsed > 0 THEN
+        v_up_delta := ROUND(((v_elapsed / 60.0) * 1.25 * v_quality_factor)::numeric, 4);
     ELSE
-        v_up_pts  := COALESCE(v_row.uptime_points, 0);
-        v_net_pts := COALESCE(v_row.network_points, 0);
+        v_up_delta := 0;
     END IF;
+    v_net_delta := ROUND((COALESCE(p_added_mb, 0) * 1.5 * v_quality_factor)::numeric, 4);
+    v_up_pts  := COALESCE(v_row.uptime_points, 0) + v_up_delta;
+    v_net_pts := COALESCE(v_row.network_points, 0) + v_net_delta;
 
     v_total := round(v_up_pts + v_net_pts, 2);
 
     INSERT INTO public.node_telemetry AS t (
-        node_id, user_id, device_id, device_name, device_type, ip_address, ip_type,
+        node_id, user_id, user_email, device_id, device_name, device_type, ip_address, ip_type,
         network_quality, is_connected, uptime_seconds, data_processed_mb,
         uptime_points, network_points, total_points, mining_rate_per_min, last_ping, updated_at
     ) VALUES (
-        v_node_id, p_user_id, p_device_id, p_device_name, p_device_type,
+        v_node_id, p_user_id, (SELECT email FROM public.profiles WHERE id = p_user_id), p_device_id, p_device_name, p_device_type,
         COALESCE(NULLIF(p_ip_address, ''), '127.0.0.1'), p_ip_type,
         v_quality, p_is_connected, v_uptime, v_data, v_up_pts, v_net_pts, v_total,
-        CASE WHEN p_is_connected THEN round(1.25 * (v_quality / 100.0), 2) ELSE 0 END,
+        CASE WHEN p_is_connected THEN round(1.25 * v_quality_factor, 2) ELSE 0 END,
         now(), now()
     )
     ON CONFLICT (node_id) DO UPDATE SET
+        user_email        = COALESCE(NULLIF(node_telemetry.user_email, ''), EXCLUDED.user_email),
         device_name       = EXCLUDED.device_name,
         device_type       = EXCLUDED.device_type,
         ip_address        = EXCLUDED.ip_address,
