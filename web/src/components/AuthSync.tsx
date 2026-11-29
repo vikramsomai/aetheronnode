@@ -5,17 +5,23 @@ import { supabase } from "@/lib/supabase";
 
 export default function AuthSync() {
   const lastUidRef = useRef<string | null>(null);
+  const lastTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
     const broadcastSession = (session: any) => {
       const user = session?.user;
       if (user) {
-        if (lastUidRef.current === user.id) {
+        const token = session.access_token || "";
+        // Re-broadcast whenever the access token itself changes (not just on the
+        // first sync for this uid). Supabase rotates the refresh token on every
+        // TOKEN_REFRESHED event; without this check the extension kept the
+        // original (now-consumed) refresh token forever and could eventually
+        // fail to refresh its own session, making the popup look "reset".
+        if (lastUidRef.current === user.id && lastTokenRef.current === token) {
           return;
         }
         lastUidRef.current = user.id;
-
-        const token = session.access_token || "";
+        lastTokenRef.current = token;
         const refreshToken = session.refresh_token || "";
         const payload = {
           token,
@@ -41,6 +47,7 @@ export default function AuthSync() {
         );
       } else {
         lastUidRef.current = null;
+        lastTokenRef.current = null;
         localStorage.removeItem("aetheron_auth_user");
         localStorage.removeItem("grass_auth_user");
         // NOTE: The Chrome extension runs as an independent residential node.

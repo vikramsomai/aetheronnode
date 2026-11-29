@@ -454,13 +454,23 @@ export default function DashboardPage() {
             <span className="hidden sm:inline">Link Extension</span>
           </button>
           <a
+            href="https://chromewebstore.google.com/detail/aetheron-node-%E2%80%94-web-relia/nlgfndfkdlfbbnjgnkhknlondbjkocgm"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3 py-1.5 rounded-lg bg-[#26c764] hover:bg-[#2fe072] text-[#041007] text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            title="Get Aetheron Node from the Chrome Web Store"
+          >
+            <Globe size={13} />
+            <span className="hidden sm:inline">Chrome Web Store</span>
+          </a>
+          <a
             href="/aetheron-node-extension.zip"
             download="aetheron-node-extension.zip"
             className="px-3 py-1.5 rounded-lg bg-[#26c764]/10 hover:bg-[#26c764]/20 border border-[#26c764]/30 text-[#26c764] text-xs font-medium flex items-center gap-1.5 transition-colors"
             title="Download Aetheron Chrome Extension (.zip)"
           >
             <Download size={13} />
-            <span className="hidden sm:inline">Download Extension</span>
+            <span className="hidden sm:inline">Direct .zip</span>
           </a>
           <div className="w-full sm:w-44 bg-white/[0.08] h-1.5 rounded-full overflow-hidden">
             <div 

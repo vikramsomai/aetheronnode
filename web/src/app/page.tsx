@@ -22,6 +22,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+const CHROME_STORE_URL =
+  "https://chromewebstore.google.com/detail/aetheron-node-%E2%80%94-web-relia/nlgfndfkdlfbbnjgnkhknlondbjkocgm";
+
 /* Animated number that counts up the first time it scrolls into view. */
 function CountUp({
   to,
@@ -228,9 +231,9 @@ export default function LandingPage() {
             </p>
 
             <div className="mt-8 flex flex-col sm:flex-row gap-3">
-              <Link href={authHref("signup")} className="px-5 py-3.5 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors flex items-center justify-center gap-2 active:scale-[0.98]">
+              <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className="px-5 py-3.5 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors flex items-center justify-center gap-2 active:scale-[0.98]">
                 <Download size={16} /> Add to Chrome <ArrowRight size={15} />
-              </Link>
+              </a>
               <Link href={dashboardHref()} className="px-5 py-3.5 rounded-lg border border-white/[0.12] hover:bg-white/[0.04] text-sm font-medium transition-colors flex items-center justify-center active:scale-[0.98]">
                 Open dashboard
               </Link>
@@ -735,6 +738,7 @@ export default function LandingPage() {
             <Link href={dashboardHref()} className="hover:text-white transition-colors">Dashboard</Link>
             <Link href={dashboardHref("rewards")} className="hover:text-white transition-colors">Referrals</Link>
             <Link href="/privacy" className="hover:text-white transition-colors">Privacy</Link>
+            <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">Chrome Web Store</a>
             <Link href={authHref("login")} className="hover:text-white transition-colors">Log in</Link>
             <Link href={authHref("signup")} className="text-[#26c764] hover:underline">Launch node</Link>
           </div>
