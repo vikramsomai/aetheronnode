@@ -112,25 +112,19 @@ export default function ProfilePage() {
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  const generateQuickKey = () => {
-    if (!user) return "";
-    const payload = {
-      userId: user.id,
-      userEmail: user.email,
-      referralCode,
-      token: session?.access_token || "",
-      // The refresh token lets the extension renew the 1-hour access token, so the
-      // node keeps running instead of stopping after an hour.
-      refreshToken: session?.refresh_token || "",
-      expiresAt: session?.expires_at || 0,
-    };
-    return `AETHKEY:${btoa(JSON.stringify(payload))}`;
-  };
-
-  const copyQuickKey = () => {
-    const key = generateQuickKey();
-    if (!key) return;
-    navigator.clipboard.writeText(key);
+  // One-time link code for the extension popup ("Paste a link code"). It holds
+  // no tokens: the extension redeems it once and gets its own session.
+  const [linkCode, setLinkCode] = useState<string | null>(null);
+  const [linkCodeError, setLinkCodeError] = useState<string | null>(null);
+  const createLinkCode = async () => {
+    setLinkCodeError(null);
+    const { data, error } = await supabase.rpc("create_extension_link_code");
+    if (error || typeof data !== "string") {
+      setLinkCodeError("Could not create a code. Try again.");
+      return;
+    }
+    setLinkCode(data);
+    navigator.clipboard.writeText(data).catch(() => {});
     setCopiedKey(true);
     setTimeout(() => setCopiedKey(false), 2500);
   };
@@ -255,17 +249,22 @@ export default function ProfilePage() {
 
         <div className="p-4 rounded-xl bg-black/40 border border-white/5 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="text-xs font-semibold text-white">Method 2: Quick Link Key</div>
+            <div className="text-xs font-semibold text-white">Method 2: Link code</div>
             <p className="text-xs text-[#849389]">
-              Or copy this key and paste it into the Extension popup under &quot;Connect with Dashboard Link Key&quot;.
+              Create a one-time code and paste it into the extension popup under &quot;Paste a link code&quot;. It
+              works once and expires after 10 minutes.
             </p>
+            {linkCode && (
+              <p className="pt-1 font-mono text-sm tracking-wide text-[#f2f7f4] select-all">{linkCode}</p>
+            )}
+            {linkCodeError && <p className="pt-1 text-xs text-red-400">{linkCodeError}</p>}
           </div>
           <button
-            onClick={copyQuickKey}
-            className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs font-semibold transition-all flex items-center justify-center gap-2 active:scale-95"
+            onClick={createLinkCode}
+            className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs font-semibold transition-colors flex items-center justify-center gap-2 active:scale-95"
           >
             {copiedKey ? <CheckCircle2 size={14} className="text-[#26c764]" /> : <Copy size={14} />}
-            <span>{copiedKey ? "Key Copied!" : "Copy Quick Key"}</span>
+            <span>{copiedKey ? "Code copied" : linkCode ? "New code" : "Create link code"}</span>
           </button>
         </div>
       </div>

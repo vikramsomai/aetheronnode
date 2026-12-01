@@ -160,7 +160,7 @@ export default function HistoryPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.setAttribute("download", `aetheron-epoch${epochInfo.epochNumber}-ledger-${Date.now()}.csv`);
+    link.setAttribute("download", `aetheron-${epochInfo.isGenesis ? "genesis" : `s${epochInfo.seasonNumber}-e${epochInfo.epochNumber}`}-ledger-${Date.now()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

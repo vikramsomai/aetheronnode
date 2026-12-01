@@ -26,8 +26,16 @@ class AetheronPopup {
   }
 
   getPortalOrigin() {
-    if (this.state.portalOrigin && this.state.portalOrigin.startsWith("http")) {
-      return this.state.portalOrigin;
+    const saved = this.state.portalOrigin;
+    const devOk = typeof AETHERON_CONFIG !== "undefined" && AETHERON_CONFIG.ALLOW_DEV_ORIGINS === true;
+    try {
+      const url = new URL(saved);
+      const host = url.hostname.toLowerCase();
+      const prod = (host === "aetheronnode.com" || host === "app.aetheronnode.com") && url.protocol === "https:";
+      const dev = devOk && (host === "localhost" || host === "127.0.0.1");
+      if (prod || dev) return saved.replace(/\/$/, "");
+    } catch (e) {
+      // fall through to the default
     }
     return typeof AETHERON_CONFIG !== "undefined"
       ? AETHERON_CONFIG.DEFAULT_PORTAL_ORIGIN
@@ -313,8 +321,10 @@ class AetheronPopup {
       }
 
       if (foundSession) {
-        await this.applyAuthenticatedSession(foundSession);
-        this.showFeedback(`Linked to ${foundSession.userEmail}`, "success");
+        const res = await this.applyAuthenticatedSession(foundSession, { force: true });
+        if (res && res.status === "synced") {
+          this.showFeedback(`Linked to ${res.userEmail || foundSession.userEmail}`, "success");
+        }
       } else if (!silent) {
         this.showFeedback(
           "The dashboard tab is not signed in yet. Sign in there, then sync again.",
@@ -323,50 +333,46 @@ class AetheronPopup {
       }
     } catch (err) {
       if (!silent) {
-        this.showFeedback("Could not read your open tabs. Paste a link key instead.", "error");
+        this.showFeedback("Could not read your open tabs. Paste a link code instead.", "error");
       }
     } finally {
       if (!silent && syncBtnText) syncBtnText.textContent = "Sync from dashboard tab";
     }
   }
 
-  // Connect via Quick Key from Dashboard Profile
+  // One-time link code from Dashboard > Profile (e.g. AETH-7F3K9-2QX4M). The
+  // background worker redeems it for the extension's own session.
   async handleKeyPair() {
     const input = document.getElementById("auth-key-input");
+    const btn = document.getElementById("auth-key-btn");
     if (!input) return;
-    const rawVal = input.value.trim();
+    const code = input.value.trim().toUpperCase();
 
-    if (!rawVal) {
-      this.showFeedback("Paste the link key from Dashboard › Profile", "error");
+    if (!/^AETH-?[A-Z0-9]{5}-?[A-Z0-9]{5}$/.test(code)) {
+      this.showFeedback(
+        code.startsWith("AETHKEY:")
+          ? "Old link keys no longer work. Create a link code in Dashboard › Profile"
+          : "Paste the link code from Dashboard › Profile, like AETH-7F3K9-2QX4M",
+        "error"
+      );
       return;
     }
 
+    if (btn) btn.disabled = true;
     try {
-      let keyDataStr = rawVal;
-      if (keyDataStr.startsWith("AETHKEY:")) {
-        keyDataStr = atob(keyDataStr.replace("AETHKEY:", ""));
-      }
-      const data = JSON.parse(keyDataStr);
-
-      const userId = data && (data.userId || data.uid);
-      const userEmail = data && (data.userEmail || data.email);
-      if (userId && userEmail && data.token) {
-        await this.applyAuthenticatedSession({
-          userId,
-          userEmail,
-          token: data.token,
-          refreshToken: data.refreshToken || "",
-          expiresAt: data.expiresAt || 0,
-          referralCode: data.referralCode,
-          portalOrigin: data.portalOrigin,
-        });
+      const res = await new Promise((resolve) =>
+        chrome.runtime.sendMessage({ action: "link_code", code }, (r) => resolve(r || null))
+      );
+      if (res && res.status === "synced") {
         input.value = "";
-        this.showFeedback(`Linked to ${userEmail}`, "success");
+        await this.loadStoredData();
+        this.renderView();
+        this.syncStatusWithServer(true);
       } else {
-        this.showFeedback("This key is incomplete. Copy a fresh one from Dashboard › Profile", "error");
+        this.showFeedback((res && res.error) || "Could not link with that code. Create a new one.", "error");
       }
-    } catch (e) {
-      this.showFeedback("This is not a valid link key. Copy it again from Dashboard › Profile", "error");
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -422,19 +428,18 @@ class AetheronPopup {
       }
 
       if (data.access_token && data.user) {
-        await this.applyAuthenticatedSession({
-          token: data.access_token,
-          refreshToken: data.refresh_token,
-          expiresAt: data.expires_at || 0,
-          userId: data.user.id,
-          userEmail: data.user.email,
-        });
+        await this.applyAuthenticatedSession(
+          {
+            token: data.access_token,
+            refreshToken: data.refresh_token,
+            expiresAt: data.expires_at || 0,
+            userId: data.user.id,
+            userEmail: data.user.email,
+          },
+          { force: true, isOwnSession: true }
+        );
         passwordInput.value = "";
-        // Direct login: start the node immediately and switch to the connected view.
-        this.state.isConnected = true;
-        chrome.storage.local.set({ isConnected: true });
-        chrome.runtime.sendMessage({ action: "connect" }, () => this.syncStatusWithServer(true));
-        this.updateDisplay();
+        this.syncStatusWithServer(true);
       } else {
         this.showFeedback("Unexpected response from the sign-in service", "error");
       }
@@ -446,39 +451,35 @@ class AetheronPopup {
     }
   }
 
-  async applyAuthenticatedSession(payload) {
+  async applyAuthenticatedSession(payload, { force = false, isOwnSession = false } = {}) {
     const userId = payload.userId || payload.uid;
     const userEmail = payload.userEmail || payload.email;
     if (!userId || !userEmail) {
       this.showFeedback("That session has no account details. Sign in again on the dashboard.", "error");
-      return;
+      return null;
     }
-    let expiresAt = Number(payload.tokenExpiresAt || payload.expiresAt) || 0;
-    if (expiresAt && expiresAt < 1e12) expiresAt *= 1000; // Supabase sends seconds
-    const authPayload = {
-      isAuthenticated: true,
-      token: payload.token || "",
-      refreshToken: payload.refreshToken || "",
-      tokenExpiresAt: expiresAt,
-      userId,
-      userEmail,
-      webMismatchEmail: null,
-      referralCode:
-        payload.referralCode ||
-        `AETH-${String(userId).replace(/-/g, "").slice(0, 12).toUpperCase()}`,
-      portalOrigin: payload.portalOrigin || this.getPortalOrigin(),
-    };
-
-    await new Promise((resolve) => chrome.storage.local.set(authPayload, resolve));
-
-    // Message background service worker
-    chrome.runtime.sendMessage({
-      action: "auth_sync",
-      payload: authPayload,
-    });
-
-    this.state = { ...this.state, ...authPayload };
+    const res = await new Promise((resolve) =>
+      chrome.runtime.sendMessage(
+        {
+          action: "auth_sync",
+          force,
+          isOwnSession,
+          payload: {
+            userId,
+            userEmail,
+            token: payload.token || "",
+            refreshToken: payload.refreshToken || "",
+            expiresAt: payload.tokenExpiresAt || payload.expiresAt || 0,
+            referralCode: payload.referralCode,
+            portalOrigin: payload.portalOrigin,
+          },
+        },
+        (r) => resolve(r || null)
+      )
+    );
+    await this.loadStoredData();
     this.renderView();
+    return res;
   }
 
   handleSignOut() {
@@ -611,12 +612,15 @@ class AetheronPopup {
     }
   }
 
-  // Calendar-month epoch in UTC, anchored to Nov 2026 = Epoch 1 (same formula as
-  // the dashboard and the database).
+  // Seasons of 12 monthly epochs in UTC: Season 1 · Epoch 1 = December 2026, a new
+  // season every 1 December; November 2026 is Genesis. Same rules as the dashboard
+  // (web/src/lib/epoch.ts).
   epochLabel(now = new Date()) {
-    const epoch = Math.max(1, (now.getUTCFullYear() - 2026) * 12 + now.getUTCMonth() - 10 + 1);
-    const month = now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
-    return `Epoch ${epoch} · ${month}`;
+    const index = (now.getUTCFullYear() - 2026) * 12 + now.getUTCMonth() - 11;
+    if (index < 0) return "Genesis";
+    const season = Math.floor(index / 12) + 1;
+    const epoch = (index % 12) + 1;
+    return `Season ${season} · Epoch ${epoch}`;
   }
 
   // Uptime points per minute at this quality (matches record_node_heartbeat:

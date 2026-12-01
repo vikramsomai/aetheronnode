@@ -94,7 +94,7 @@ export async function getReferralSummary(
         .eq("parent_id", userId),
       client
         .from("referral_earnings")
-        .select("tier, points, child_id")
+        .select("tier, points, child_id, kind")
         .eq("user_id", userId),
       client.from("profiles").select("referral_code, welcome_points").eq("id", userId).maybeSingle(),
     ]);
@@ -104,9 +104,12 @@ export async function getReferralSummary(
     const edges = edgesRes.data || [];
     const earnings = earningsRes.data || [];
 
+    // Commission (20/10/5%) per tier; 100-hour milestone payouts are counted separately.
+    const commissions = earnings.filter((e: any) => (e.kind ?? "commission") === "commission");
+    const milestones = earnings.filter((e: any) => e.kind === "milestone");
     const sumByTier = (t: number) =>
       Math.round(
-        earnings.filter((e) => e.tier === t).reduce((s, e) => s + Number(e.points || 0), 0) * 10
+        commissions.filter((e) => e.tier === t).reduce((s, e) => s + Number(e.points || 0), 0) * 10
       ) / 10;
 
     const countByTier = (t: number) => edges.filter((e) => e.tier === t).length;
@@ -133,7 +136,7 @@ export async function getReferralSummary(
     const tier1Earnings = sumByTier(1);
     const tier2Earnings = sumByTier(2);
     const tier3Earnings = sumByTier(3);
-    const milestonePoints = 0;
+    const milestonePoints = Math.round(milestones.reduce((s, e) => s + Number(e.points || 0), 0) * 10) / 10;
 
     return {
       referralCode: profileRes.data?.referral_code || "",
@@ -143,7 +146,7 @@ export async function getReferralSummary(
       tier1Earnings,
       tier2Earnings,
       tier3Earnings,
-      milestonesReached: 0,
+      milestonesReached: milestones.length,
       milestonePoints,
       totalReferralEarnings:
         Math.round((tier1Earnings + tier2Earnings + tier3Earnings + milestonePoints) * 10) / 10,

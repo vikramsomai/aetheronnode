@@ -9,6 +9,7 @@ import {
   type StoredWallet 
 } from "@/lib/supabase";
 import { isValidWalletAddress, walletValidationMessage } from "@/lib/wallet";
+import { getEpochInfo } from "@/lib/epoch";
 
 declare global {
   interface Window {
@@ -216,7 +217,7 @@ export function WalletConnectModal({
 
             <div className="space-y-2 text-xs text-[#849389]">
               <div className="flex justify-between">
-                <span>Epoch 13 Allocation:</span>
+                <span>{getEpochInfo().epochLabel} allocation:</span>
                 <span className="text-[#00f59b] font-bold">Linked to Node Rewards</span>
               </div>
               <div className="flex justify-between">

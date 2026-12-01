@@ -162,7 +162,7 @@ export default function PrivacyPolicyPage() {
           <h2 className="text-lg font-bold text-white">5. Epoch 1, Aether Points &amp; Pioneer Boost Disclosure</h2>
           <p className="text-sm text-[#849389] leading-relaxed">
             <strong className="text-white">EPOCH 1:</strong> Aether Points are Epoch 1 testnet/loyalty points with no guaranteed cash value.
-            Early participants earn a <strong className="text-[#26c764]">2.0x Pioneer Boost</strong> during the genesis period.
+            The first 10,000 accounts earn a <strong className="text-[#26c764]">2.0x Pioneer Boost</strong> on uptime points until 31 December 2026.
           </p>
           <p className="text-sm text-[#849389] leading-relaxed">
             Points are awarded for measured node uptime and public-endpoint latency benchmarking for testing and

@@ -35,9 +35,21 @@ function EpochCountdown() {
     <div className="border-b border-white/[0.06] bg-gradient-to-r from-[#26c764]/[0.08] to-transparent px-6 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 z-10">
       <span className="text-[11px] text-[#83948a] flex items-center gap-2">
         <Clock size={12} className="text-[#26c764]" />
-        {epochInfo.nextEpochLabel} begins in <span className="font-mono text-[#f2f7f4] tabular-nums">{label}</span>
+        {epochInfo.isGenesis ? (
+          <>Season 1 starts in </>
+        ) : (
+          <>
+            <span className="text-[#f2f7f4]">{epochInfo.seasonLabel}</span> · {epochInfo.seasonProgressLabel} ·{" "}
+            {epochInfo.nextSeasonNumber !== epochInfo.seasonNumber
+              ? `Season ${epochInfo.nextSeasonNumber} starts in `
+              : `Epoch ${epochInfo.nextEpochNumber} begins in `}
+          </>
+        )}
+        <span className="font-mono text-[#f2f7f4] tabular-nums">{label}</span>
       </span>
-      <span className="text-[11px] font-semibold text-[#26c764]">2.0x Pioneer Boost for early operators</span>
+      {Date.now() < Date.UTC(2027, 0, 1) && (
+        <span className="text-[11px] font-medium text-[#26c764]">Pioneer Boost: 2x uptime for the first 10,000 accounts until 31 Dec</span>
+      )}
     </div>
   );
 }

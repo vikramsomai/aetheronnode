@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { getReferralData } from "@/lib/nodeStore";
 import { verifyRequestUser } from "@/lib/auth";
 import { getReferralSummary, linkSignup } from "@/lib/referrals";
 
@@ -17,9 +16,14 @@ export async function GET(req: Request) {
     );
   }
 
-  // Prefer the database-backed summary (scales to millions); fall back to memory.
-  const dbSummary = await getReferralSummary(user.token, user.userId);
-  const data = dbSummary ?? getReferralData(user.userId, user.email);
+  // The database is the only source; no in-memory fallback.
+  const data = await getReferralSummary(user.token, user.userId);
+  if (!data) {
+    return NextResponse.json(
+      { success: false, error: "Referral data is temporarily unavailable." },
+      { status: 503 }
+    );
+  }
   return NextResponse.json({
     success: true,
     data,

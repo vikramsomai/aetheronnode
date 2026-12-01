@@ -19,9 +19,14 @@ export interface MonthEpochData {
   offset: number;
   monthKey: string; // "2026-10", "2026-11", "2026-12"
   monthName: string; // "October 2026", "November 2026", "December 2026"
+  /** Database key for daily_epoch_stats.epoch (1 = Nov 2026). */
+  ledgerMonth: number;
+  /** Epoch within the season (1–12), 0 for Genesis. */
   epochNumber: number;
+  seasonNumber: number;
+  epochLabel: string; // "Season 1 · Epoch 1" or "Genesis"
   status: "archived" | "active" | "upcoming";
-  badge: string; // "Epoch 0 (Archived)", "Epoch 1 (Live)", "Epoch 2 (Upcoming)"
+  badge: string; // "Season 1 · Epoch 1 (Live)"
   totalDays: number;
   currentDay: number;
   cumulativeEpochPoints: number;
@@ -131,7 +136,9 @@ if (!globalForAetheron.userParents) {
 export function generateMonthEpochData(monthOffset = 0, state?: AetheronFleetState): MonthEpochData {
   const epochInfo = getEpochForMonthOffset(monthOffset);
   const {
+    ledgerMonth,
     epochNumber,
+    seasonNumber,
     epochLabel,
     daysInEpoch: totalDays,
     currentDayOfEpoch,
@@ -196,7 +203,10 @@ export function generateMonthEpochData(monthOffset = 0, state?: AetheronFleetSta
     offset: monthOffset,
     monthKey,
     monthName,
+    ledgerMonth,
     epochNumber,
+    seasonNumber,
+    epochLabel,
     status,
     badge,
     totalDays,
@@ -223,7 +233,7 @@ export function createCleanUserState(userId?: string, userEmail?: string): Aethe
   const cleanDailyStats: DailyEpochStat[] = generateMonthEpochData(0).dailyStats;
 
   return {
-    epoch: getEpochInfo().epochNumber,
+    epoch: getEpochInfo().ledgerMonth,
     devices: [
       {
         deviceId: "dev-aeth-browser-01",

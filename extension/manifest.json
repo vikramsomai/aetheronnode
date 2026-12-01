@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Aetheron Node — Web Reliability Protocol",
   "version": "2.3.0",
-  "description": "Web-reliability companion for the Aetheron Node dashboard. Benchmark residential uptime and public-endpoint latency without proxying traffic.",
+  "description": "Measures your connection's uptime and latency for the Aetheron Node dashboard. Never reads your browsing or routes your traffic.",
   "action": {
     "default_popup": "popup.html",
     "default_icon": {
@@ -18,7 +18,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://*.aetheronnode.com/*",
+        "https://app.aetheronnode.com/*",
         "https://aetheronnode.com/*",
         "http://localhost:*/*",
         "http://127.0.0.1:*/*"
@@ -35,11 +35,11 @@
     "alarms"
   ],
   "host_permissions": [
-    "https://*.aetheronnode.com/*",
+    "https://app.aetheronnode.com/*",
     "https://aetheronnode.com/*",
+    "https://nudkbpzdqeflbiizogwk.supabase.co/*",
     "http://localhost:*/*",
-    "http://127.0.0.1:*/*",
-    "https://nudkbpzdqeflbiizogwk.supabase.co/*"
+    "http://127.0.0.1:*/*"
   ],
   "icons": {
     "16": "icons/icon-16.png",

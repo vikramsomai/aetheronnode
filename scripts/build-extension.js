@@ -48,6 +48,15 @@ const isDevHost = (pattern) => /localhost|127\.0\.0\.1/i.test(pattern);
     cs.matches = (cs.matches || []).filter((p) => !isDevHost(p));
   }
   fs.writeFileSync(stagedManifestPath, JSON.stringify(m, null, 2) + "\n");
+
+  // Production code must not trust a localhost dashboard either.
+  const stagedConfigPath = path.join(EXT_DIR, "config.js");
+  const cfg = fs.readFileSync(stagedConfigPath, "utf-8");
+  if (!/ALLOW_DEV_ORIGINS:\s*true/.test(cfg)) {
+    console.error("❌ config.js must declare ALLOW_DEV_ORIGINS: true (the build switches it off)");
+    process.exit(1);
+  }
+  fs.writeFileSync(stagedConfigPath, cfg.replace(/ALLOW_DEV_ORIGINS:\s*true/, "ALLOW_DEV_ORIGINS: false"));
   console.log(
     before === JSON.stringify(m)
       ? "[0/5] Staged production copy (no dev hosts to strip)"
@@ -67,6 +76,17 @@ if (manifest.manifest_version !== 3) {
   console.error("❌ Fatal: Manifest version must be 3!");
   process.exit(1);
 }
+
+// Chrome Web Store upload limits (the store rejects the package otherwise).
+const STORE_LIMITS = { name: 75, short_name: 12, description: 132 };
+for (const [field, max] of Object.entries(STORE_LIMITS)) {
+  const value = manifest[field];
+  if (typeof value === "string" && [...value].length > max) {
+    console.error(`❌ Store limit: manifest ${field} is ${[...value].length} characters (max ${max})`);
+    process.exit(1);
+  }
+}
+console.log(`  - Description: ${[...(manifest.description || "")].length}/132 characters`);
 
 // 2. Audit Required Assets & Scripts
 console.log(`\n[2/5] Auditing Files & Declarations...`);
@@ -151,7 +171,8 @@ console.log("  ✓ MV3 keepalive via top-level chrome.alarms heartbeat (no setIn
 const allowedHostSuffixes = [".aetheronnode.com", "aetheronnode.com", ".supabase.co"];
 const hostPerms = Array.isArray(manifest.host_permissions) ? manifest.host_permissions : [];
 for (const hp of hostPerms) {
-  if (hp === "<all_urls>" || hp.includes("*://*")) {
+  // Wildcard hosts (e.g. https://*.example.com) trigger an in-depth store review.
+  if (hp === "<all_urls>" || hp.includes("*://") || /^https?:\/\/\*/.test(hp)) {
     console.error(`❌ Policy violation: broad host permission '${hp}' is not allowed!`);
     process.exit(1);
   }
@@ -173,13 +194,13 @@ for (const hp of hostPerms) {
 // content_scripts matches must obey the same lock.
 for (const cs of manifest.content_scripts || []) {
   for (const match of cs.matches || []) {
-    if (/localhost|127\.0\.0\.1|vercel\.app|staging|<all_urls>/i.test(match)) {
+    if (/localhost|127\.0\.0\.1|vercel\.app|staging|<all_urls>/i.test(match) || /^https?:\/\/\*/.test(match)) {
       console.error(`❌ Policy violation: content script match '${match}' is not production-locked!`);
       process.exit(1);
     }
   }
 }
-console.log("  ✓ Host permissions locked to aetheronnode.com + supabase.co");
+console.log("  ✓ Host permissions: exact hosts only (" + hostPerms.join(", ") + ")");
 
 // Purple Potassium guard: every declared permission must be actively used in code.
 // Chrome Web Store rejects manifests that request permissions the extension never

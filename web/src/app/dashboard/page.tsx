@@ -27,12 +27,14 @@ import {
   Flame,
   Sparkles,
   Clock,
-  Trash2
+  Trash2,
+  Download
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/clientFetch";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 import { getEpochInfo, getEpochForMonthOffset } from "@/lib/epoch";
+import DailyPointsChart from "@/components/DailyPointsChart";
 
 interface DailyEpochStat {
   date: string;
@@ -129,6 +131,9 @@ interface NodeStatusResponse {
     };
     dailyStats: DailyEpochStat[];
   };
+  // Every UTC day from the user's start date to today (all history).
+  historyStartDate?: string;
+  historyDays?: DailyEpochStat[];
   availableMonths?: Array<{
     offset: number;
     key: string;
@@ -141,6 +146,12 @@ interface NodeStatusResponse {
     name: string;
     nextThreshold: number;
     progressPercent: number;
+  };
+  pioneer?: {
+    number: number | null;
+    active: boolean;
+    multiplier: number;
+    endsAt: string;
   };
   streak?: {
     days: number;
@@ -167,14 +178,12 @@ export default function DashboardPage() {
   const [data, setData] = useState<NodeStatusResponse | null>(null);
   const [user, setUser] = useState<SupabaseUser | null>(null);
   const [loading, setLoading] = useState(true);
-  const [connecting, setConnecting] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [activeMetricFilter, setActiveMetricFilter] = useState<"all" | "uptime" | "bandwidth" | "referral">("all");
-  const [hoveredDay, setHoveredDay] = useState<DailyEpochStat | null>(null);
   const [selectedMonthOffset, setSelectedMonthOffset] = useState<number>(0);
-  const [viewRange, setViewRange] = useState<"7d" | "14d" | "all">("7d");
+  const [viewRange, setViewRange] = useState<"7d" | "14d" | "all" | "history">("7d");
   const [claiming, setClaiming] = useState(false);
   const [claimFeedback, setClaimFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
@@ -236,8 +245,10 @@ export default function DashboardPage() {
   }, [selectedMonthOffset]);
 
   const handleMonthChange = (newOffset: number) => {
-    if (newOffset < -1 || newOffset > 1) return;
+    // Any month from the user's first month (server sends the list) to next month.
+    if (newOffset < -240 || newOffset > 1) return;
     setSelectedMonthOffset(newOffset);
+    setViewRange((r) => (r === "history" ? "all" : r));
     if (userRef.current) {
       fetchStatus(userRef.current, newOffset);
     }
@@ -295,12 +306,17 @@ export default function DashboardPage() {
     };
   }, [fetchStatus]);
 
-  const toggleDevice = async (deviceId: string) => {
-    setTogglingId(deviceId);
+  // Pause or resume one device. The server needs the node and the state wanted.
+  const toggleDevice = async (device: DeviceNode) => {
+    setTogglingId(device.deviceId);
     try {
       await authedFetch("/api/node/telemetry", {
         method: "POST",
-        body: JSON.stringify({ action: "toggle", deviceId }),
+        body: JSON.stringify({
+          action: "toggle",
+          nodeId: device.nodeId || device.deviceId,
+          isConnected: device.status !== "Online",
+        }),
       });
       await fetchStatus();
     } catch (err) {
@@ -328,27 +344,6 @@ export default function DashboardPage() {
     }
   };
 
-  const connectThisDevice = async () => {
-    setConnecting(true);
-    try {
-      await authedFetch("/api/node/telemetry", {
-        method: "POST",
-        body: JSON.stringify({
-          nodeId: `node-${user?.id ? user.id.slice(0, 8) : "workstation"}`,
-          deviceId: "dev-aeth-browser-01",
-          deviceName: "Primary Workstation (Chrome Extension)",
-          isConnected: true,
-          deviceType: "extension",
-        }),
-      });
-      await fetchStatus();
-    } catch (err) {
-      console.error("Connect device error:", err);
-    } finally {
-      setConnecting(false);
-    }
-  };
-
   const formatUptime = (seconds: number) => {
     const h = Math.floor(seconds / 3600);
     const m = Math.floor((seconds % 3600) / 60);
@@ -365,29 +360,46 @@ export default function DashboardPage() {
   const rawDailyStats = data?.epochDailyStats?.dailyStats || [];
   const currentDay = data?.epochDailyStats?.currentDay || new Date().getDate();
 
-  let displayedStats = rawDailyStats;
-  if (viewRange === "7d") {
+  // "All time" = every day since the user started. 7 and 14 days in the current
+  // month are the last N calendar days, even across a month boundary (on Dec 3
+  // the 7-day view starts on Nov 27). Other months show their first or last N days.
+  const historyDays = data?.historyDays || [];
+  const historyStartLabel = data?.historyStartDate
+    ? new Date(`${data.historyStartDate}T00:00:00Z`).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      })
+    : null;
+  let displayedStats: DailyEpochStat[] = rawDailyStats;
+  const rangeDays = viewRange === "7d" ? 7 : viewRange === "14d" ? 14 : 0;
+  if (viewRange === "history") {
+    displayedStats = historyDays.length ? historyDays : rawDailyStats;
+  } else if (rangeDays) {
     if (selectedMonthOffset === 0) {
-      const startIdx = Math.max(0, currentDay - 7);
-      displayedStats = rawDailyStats.slice(startIdx, currentDay);
+      displayedStats = historyDays.length
+        ? historyDays.slice(-rangeDays)
+        : rawDailyStats.slice(Math.max(0, currentDay - rangeDays), currentDay);
     } else if (selectedMonthOffset < 0) {
-      displayedStats = rawDailyStats.slice(-7);
+      displayedStats = rawDailyStats.slice(-rangeDays);
     } else {
-      displayedStats = rawDailyStats.slice(0, 7);
-    }
-  } else if (viewRange === "14d") {
-    if (selectedMonthOffset === 0) {
-      const startIdx = Math.max(0, currentDay - 14);
-      displayedStats = rawDailyStats.slice(startIdx, currentDay);
-    } else if (selectedMonthOffset < 0) {
-      displayedStats = rawDailyStats.slice(-14);
-    } else {
-      displayedStats = rawDailyStats.slice(0, 14);
+      displayedStats = rawDailyStats.slice(0, rangeDays);
     }
   }
 
-  const maxDayPoints = Math.max(...displayedStats.map((d) => d.totalPoints), 2800);
   const liveDay = rawDailyStats.find((d) => d.isLive);
+  const historyTotal = historyDays.reduce((sum, d) => sum + (d.totalPoints || 0), 0);
+  const historyActiveDays = historyDays.filter((d) => (d.totalPoints || 0) > 0).length;
+
+  // Month chips: the selected month and its neighbours, from the user's first
+  // month up to one month ahead.
+  const monthOptions = (data?.availableMonths?.map((m) => m.offset) ?? [-1, 0, 1]).slice().sort((a, b) => a - b);
+  const firstMonthOffset = monthOptions[0] ?? -1;
+  const lastMonthOffset = monthOptions[monthOptions.length - 1] ?? 1;
+  const visibleMonthOffsets = monthOptions.filter(
+    (o) => o >= Math.min(selectedMonthOffset - 1, lastMonthOffset - 2) && o <= Math.max(selectedMonthOffset + 1, firstMonthOffset + 2)
+  );
 
   const stats = [
     {
@@ -447,8 +459,19 @@ export default function DashboardPage() {
                 <Zap size={11} className="text-[#26c764]" />
                 <span className="text-[#f2f7f4] font-medium">{data.streak.days}-day streak</span>
                 {data.streak.multiplier > 1 && (
-                  <span className="text-[#26c764] font-mono">· {data.streak.multiplier.toFixed(1)}x uptime</span>
+                  <span className="text-[#26c764] font-mono">· {data.streak.multiplier.toFixed(2)}x uptime</span>
                 )}
+              </div>
+            )}
+            {data?.pioneer?.number != null && (
+              <div className="text-[11px] text-[#83948a] mt-1 flex items-center gap-1.5">
+                <Award size={11} className="text-[#26c764]" />
+                <span className="text-[#f2f7f4] font-medium">Pioneer #{data.pioneer.number.toLocaleString()}</span>
+                <span className="font-mono">
+                  {data.pioneer.active
+                    ? `· 2x uptime until ${new Date(new Date(data.pioneer.endsAt).getTime() - 1).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`
+                    : "· boost ended"}
+                </span>
               </div>
             )}
           </div>
@@ -641,10 +664,14 @@ export default function DashboardPage() {
             <div className="flex items-center gap-2">
               <BarChart3 size={16} className="text-[#26c764]" />
               <h3 className="text-sm font-medium text-[#f2f7f4]">
-                {data?.selectedMonth?.badge || `${getEpochForMonthOffset(selectedMonthOffset).epochLabel} Daily Statistics`}
+                {viewRange === "history"
+                  ? "All time"
+                  : data?.selectedMonth?.badge || `${getEpochForMonthOffset(selectedMonthOffset).epochLabel} Daily Statistics`}
               </h3>
               <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.06] text-[#83948a]">
-                {selectedMonthOffset === 0
+                {viewRange === "history"
+                  ? `${historyDays.length} days · ${historyActiveDays} with points`
+                  : selectedMonthOffset === 0
                   ? `Day ${data?.selectedMonth?.currentDay || getEpochInfo().currentDayOfEpoch} of ${data?.selectedMonth?.totalDays || getEpochInfo().daysInEpoch}`
                   : selectedMonthOffset < 0
                   ? "Snapshot Finalized"
@@ -652,11 +679,13 @@ export default function DashboardPage() {
               </span>
             </div>
             <p className="text-xs text-[#83948a] mt-0.5">
-              {selectedMonthOffset === 0
+              {viewRange === "history"
+                ? `Every day since you started${historyStartLabel ? ` on ${historyStartLabel}` : ""} · ${Math.round(historyTotal).toLocaleString()} points in total`
+                : selectedMonthOffset === 0
                 ? "Verified daily point harvests across Uptime, Bandwidth, and Referral tiers."
                 : selectedMonthOffset < 0
                 ? "Concluded closed epoch ledger archive."
-                : `Projected allocations and 2.0x multiplier roadmap for ${getEpochForMonthOffset(selectedMonthOffset).epochLabel}.`}
+                : `${getEpochForMonthOffset(selectedMonthOffset).epochLabel} has not started yet.`}
             </p>
           </div>
 
@@ -665,14 +694,14 @@ export default function DashboardPage() {
             <div className="flex items-center gap-1 p-1 rounded-lg bg-[#0e1310] border border-white/[0.06] text-xs">
               <button
                 onClick={() => handleMonthChange(selectedMonthOffset - 1)}
-                disabled={selectedMonthOffset <= -1}
+                disabled={selectedMonthOffset <= firstMonthOffset}
                 className="p-1 rounded text-[#83948a] hover:text-white disabled:opacity-30 disabled:hover:text-[#83948a] transition-colors"
                 title="Previous Month"
               >
                 <ChevronLeft size={13} />
               </button>
 
-              {[-1, 0, 1].map((offset) => {
+              {visibleMonthOffsets.map((offset) => {
                 const info = getEpochForMonthOffset(offset);
                 return {
                   offset,
@@ -698,7 +727,7 @@ export default function DashboardPage() {
 
               <button
                 onClick={() => handleMonthChange(selectedMonthOffset + 1)}
-                disabled={selectedMonthOffset >= 1}
+                disabled={selectedMonthOffset >= lastMonthOffset}
                 className="p-1 rounded text-[#83948a] hover:text-white disabled:opacity-30 disabled:hover:text-[#83948a] transition-colors"
                 title="Next Month"
               >
@@ -712,6 +741,7 @@ export default function DashboardPage() {
                 { id: "7d", label: "7 Days" },
                 { id: "14d", label: "14 Days" },
                 { id: "all", label: "Full Month" },
+                { id: "history", label: "All time" },
               ].map((v) => (
                 <button
                   key={v.id}
@@ -777,119 +807,27 @@ export default function DashboardPage() {
           </div>
           <div className="p-3 rounded-lg bg-[#0e1310] border border-white/[0.05] space-y-0.5">
             <span className="text-[11px] text-[#83948a]">
-              {selectedMonthOffset === 0 ? "Active Day" : selectedMonthOffset < 0 ? "Epoch 0 Status" : "Launch Target"}
+              {selectedMonthOffset === 0 ? "Active Day" : selectedMonthOffset < 0 ? "Month status" : "Launch Target"}
             </span>
             <div className="text-sm font-medium font-mono text-emerald-400 tabular-nums">
               {selectedMonthOffset === 0 
                 ? `+${(liveDay?.totalPoints ?? 0).toFixed(1)} pts (Live)`
                 : selectedMonthOffset < 0
                 ? `${getEpochForMonthOffset(selectedMonthOffset).daysInEpoch} Days Verified`
-                : `Starts ${getEpochForMonthOffset(selectedMonthOffset).monthShort} 1 (2.0x)`}
+                : `Starts ${getEpochForMonthOffset(selectedMonthOffset).monthShort} 1`}
             </div>
           </div>
         </div>
 
-        {/* Interactive Visual Daily Graph */}
+        {/* Daily points chart: one bar per day, stacked by kind of point */}
         <div className="pt-2">
-          <div className="overflow-x-auto pb-1">
-            <div className="h-48 min-w-[320px] w-full flex items-end justify-between gap-1.5 sm:gap-3 border-b border-white/[0.06] pb-2 px-1 relative">
-              {displayedStats.map((day) => {
-                const displayVal =
-                  activeMetricFilter === "uptime"
-                    ? day.uptimePoints
-                    : activeMetricFilter === "bandwidth"
-                    ? day.bandwidthPoints
-                    : activeMetricFilter === "referral"
-                    ? day.referralPoints
-                    : day.totalPoints;
-
-                const heightPercent = Math.max(10, Math.min(100, (displayVal / maxDayPoints) * 100));
-                const isToday = !!day.isLive;
-
-                return (
-                  <div
-                    key={day.dayNumber}
-                    className="flex-1 h-full flex flex-col justify-end items-center group relative cursor-pointer"
-                    onMouseEnter={() => setHoveredDay(day)}
-                    onMouseLeave={() => setHoveredDay(null)}
-                  >
-                    {/* Hover Tooltip */}
-                    {hoveredDay?.dayNumber === day.dayNumber && (
-                      <div className="absolute -top-24 left-1/2 -translate-x-1/2 z-30 p-2.5 rounded-lg bg-[#0e1310] border border-white/[0.12] text-xs pointer-events-none whitespace-nowrap space-y-1">
-                        <div className="font-medium text-white flex items-center justify-between gap-3">
-                          <span className="flex items-center gap-1.5">
-                            {day.date} (Day {day.dayNumber})
-                            {day.isLive && <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-[#26c764]">LIVE</span>}
-                            {day.isUpcoming && <span className="text-[9px] px-1.5 py-0.2 rounded bg-white/10 text-[#83948a]">Upcoming</span>}
-                          </span>
-                          <span className="text-[#26c764] font-mono tabular-nums">+{day.totalPoints.toFixed(1)} pts</span>
-                        </div>
-                        <div className="text-[11px] text-[#83948a] space-y-0.5 font-mono tabular-nums">
-                          <div>Uptime: {day.uptimePoints.toFixed(1)} pts ({day.uptimeHours}h)</div>
-                          <div>Bandwidth: {day.bandwidthPoints.toFixed(1)} pts ({day.dataMB.toFixed(1)} MB)</div>
-                          <div>Referrals: +{day.referralPoints.toFixed(1)} pts</div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Daily Bar */}
-                    <div
-                      className={`w-full max-w-[42px] rounded-t transition-all relative overflow-hidden ${
-                        isToday
-                          ? "bg-[#26c764]"
-                          : day.isUpcoming
-                          ? "bg-white/[0.04] border-t border-dashed border-white/[0.15]"
-                          : "bg-white/[0.08] hover:bg-white/[0.14]"
-                      }`}
-                      style={{ height: `${heightPercent}%` }}
-                    >
-                      {activeMetricFilter === "all" && day.totalPoints > 0 && (
-                        <div className="absolute inset-0 flex flex-col justify-end pointer-events-none">
-                          <div
-                            className="bg-emerald-400/30 w-full"
-                            style={{ height: `${(day.referralPoints / day.totalPoints) * 100}%` }}
-                          />
-                          <div
-                            className="bg-blue-400/20 w-full"
-                            style={{ height: `${(day.bandwidthPoints / day.totalPoints) * 100}%` }}
-                          />
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Day Label */}
-                    <div className="mt-2 text-center">
-                      <span className={`text-[11px] font-mono block ${isToday ? "text-[#26c764] font-medium" : day.isUpcoming ? "text-[#54645b]" : "text-[#83948a]"}`}>
-                        {day.date}
-                      </span>
-                      {isToday && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#26c764] mx-auto mt-1 block" />
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Graph Legend & Status */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 text-xs text-[#83948a]">
-            <div className="flex items-center gap-4">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-sm bg-[#26c764]" />
-                Uptime (1.25/m)
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-sm bg-blue-400/30" />
-                Bandwidth (+1.50/MB)
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-sm bg-emerald-400/30" />
-                Referrals (20%/10%/5%)
-              </span>
-            </div>
-            <span className="font-mono text-[11px]">Hover over bar to view breakdown</span>
-          </div>
+          <DailyPointsChart
+            days={displayedStats}
+            metric={activeMetricFilter}
+            labelEvery={
+              displayedStats.length > 40 ? Math.ceil(displayedStats.length / 10) : displayedStats.length > 16 ? 5 : 1
+            }
+          />
         </div>
       </div>
 
@@ -989,17 +927,18 @@ export default function DashboardPage() {
             </div>
             <h4 className="text-sm font-medium text-[#f2f7f4]">No Connected Devices</h4>
             <p className="text-xs text-[#83948a] max-w-md mx-auto leading-relaxed">
-              Launch the Aetheron Chrome Extension or click below to connect this browser workstation and begin earning points.
+              Points come from the Aetheron Chrome extension. Install it, sign in, and this browser appears here as a device.
             </p>
             <div className="pt-2">
-              <button
-                onClick={connectThisDevice}
-                disabled={connecting}
-                className="px-4 py-2 rounded-lg bg-[#26c764] hover:bg-[#2fe072] text-[#041007] font-semibold text-xs inline-flex items-center gap-2 transition-colors disabled:opacity-50"
+              <a
+                href="https://chromewebstore.google.com/detail/aetheron-node-%E2%80%94-web-relia/nlgfndfkdlfbbnjgnkhknlondbjkocgm"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2 rounded-lg bg-[#26c764] hover:bg-[#2fe072] text-[#041007] font-semibold text-xs inline-flex items-center gap-2 transition-colors"
               >
-                <Power size={13} />
-                {connecting ? "Connecting..." : "Connect This Workstation"}
-              </button>
+                <Download size={13} />
+                Install the extension
+              </a>
             </div>
           </div>
         ) : (
@@ -1103,7 +1042,7 @@ export default function DashboardPage() {
                   {/* Device Connect / Disconnect Action */}
                   <div className="pt-3 border-t border-white/[0.06]">
                     <button
-                      onClick={() => toggleDevice(device.deviceId)}
+                      onClick={() => toggleDevice(device)}
                       disabled={togglingId === device.deviceId}
                       className={`w-full py-1.5 px-3 rounded-lg font-medium text-xs flex items-center justify-center gap-1.5 transition-colors ${
                         isOnline

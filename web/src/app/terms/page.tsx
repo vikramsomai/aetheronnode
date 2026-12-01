@@ -78,7 +78,7 @@ export default function TermsAndConditionsPage() {
           </h2>
           <p className="text-sm text-[#c8d3cc] leading-relaxed">
             <strong>EPOCH 1:</strong> Aether Points are Epoch 1 testnet/loyalty points with no guaranteed cash value.
-            Early participants earn a <strong>2.0x Pioneer Boost</strong> during the genesis period.
+            The first 10,000 accounts earn a <strong>2.0x Pioneer Boost</strong> on uptime points until 31 December 2026.
           </p>
           <p className="text-xs text-[#849389] leading-relaxed">
             Participation in the Aetheron Protocol testnet is voluntary. Points serve solely as telemetry-contribution
@@ -113,17 +113,18 @@ export default function TermsAndConditionsPage() {
             <li className="flex items-start gap-2">
               <CheckCircle2 size={16} className="text-[#26c764] shrink-0 mt-0.5" />
               <span>
-                <strong className="text-white">2.0x Pioneer Boost (Genesis Period):</strong> Early participants operating
-                verified residential nodes during the Epoch 1 genesis window receive a 2.0x Pioneer Boost multiplier on
-                qualifying uptime accounting. Aetheron Protocol Foundation reserves the right to conclude or modify the
-                genesis boost window at any epoch transition.
+                <strong className="text-white">2.0x Pioneer Boost:</strong> The first 10,000 accounts earn 2x uptime points until 31 December 2026 (the end of Season 1, Epoch 1). Data-measured, referral and bonus points are not boosted. Nodes on
+                datacenter or hosting IP addresses earn no points and receive no boost. Aetheron Protocol Foundation
+                reserves the right to conclude or modify the boost at any epoch transition.
               </span>
             </li>
             <li className="flex items-start gap-2">
               <CheckCircle2 size={16} className="text-[#26c764] shrink-0 mt-0.5" />
               <span>
-                <strong className="text-white">Automatic Monthly UTC Epochs:</strong> Epochs roll over automatically on
-                the 1st of each calendar month at 00:00 UTC (beginning with Epoch 1 in November 2026). Daily uptime streaks
+                <strong className="text-white">Automatic Monthly UTC Epochs and Seasons:</strong> Epochs roll over automatically on
+                the 1st of each calendar month at 00:00 UTC. Each season has 12 epochs: Season 1, Epoch 1 began on
+                1 December 2026, and a new season begins every 1 December. November 2026 is the Genesis period before
+                Season 1. Daily uptime streaks
                 (up to 1.25x multiplier) and 1-click daily loyalty claims (+50 points after 30 minutes of verified daily
                 uptime) reset on a 00:00 UTC schedule.
               </span>

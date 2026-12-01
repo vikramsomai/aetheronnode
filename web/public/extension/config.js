@@ -8,12 +8,15 @@ const AETHERON_CONFIG = {
   // the apex aetheronnode.com serves the marketing site).
   DEFAULT_PORTAL_ORIGIN: "https://app.aetheronnode.com",
 
+  // Accept a localhost dashboard (development only). scripts/build-extension.js
+  // sets this to false in the store package.
+  ALLOW_DEV_ORIGINS: false,
+
   // Supported dashboard matching patterns for browser tab sync.
   // Locked to the production Aetheron portal + app subdomain only
   // (no vercel/staging/localhost).
   SUPPORTED_PORTAL_PATTERNS: [
     "https://app.aetheronnode.com/*",
-    "https://*.aetheronnode.com/*",
     "https://aetheronnode.com/*",
   ],
 

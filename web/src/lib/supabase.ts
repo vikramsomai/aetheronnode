@@ -128,7 +128,7 @@ export async function seedUserBaselineToSupabase(params: {
     }
 
     // daily_epoch_stats: best-effort (needs an INSERT policy or SECURITY DEFINER fn).
-    const currentEpoch = getEpochInfo().epochNumber;
+    const currentEpoch = getEpochInfo().ledgerMonth;
     for (const day of state.dailyEpochStats) {
       if (!day.isLive && (day.totalPoints || 0) <= 0) continue;
       await client.from("daily_epoch_stats").upsert(
@@ -226,7 +226,7 @@ export async function fetchUserDailyStats(
   epoch?: number
 ): Promise<DailyEpochStat[] | null> {
   try {
-    const targetEpoch = epoch ?? getEpochInfo().epochNumber;
+    const targetEpoch = epoch ?? getEpochInfo().ledgerMonth;
     const client = userScopedClient(token);
     const { data, error } = await client
       .from("daily_epoch_stats")
@@ -565,10 +565,16 @@ export interface HeartbeatResult {
   current_streak?: number;
   streak_days?: number;
   streak_multiplier?: number;
+  pioneer_multiplier?: number;
+  milestone_awarded?: number;
+  welcome_boost_awarded?: number;
+  ip_type?: string;
+  ip_limited?: boolean;
+  throttled?: boolean;
 }
 
 // Records one node heartbeat atomically (telemetry + daily stats + profile + referral).
-// Returns null on failure so the caller can fall back to the in-memory cache.
+// Returns the database result, or the database error message on failure.
 export async function recordNodeHeartbeatRpc(
   token: string,
   params: {
@@ -583,7 +589,7 @@ export async function recordNodeHeartbeatRpc(
     isConnected?: boolean;
     addedMb?: number;
   }
-): Promise<HeartbeatResult | null> {
+): Promise<{ data: HeartbeatResult | null; error: string | null }> {
   try {
     const client = userScopedClient(token);
     const { data, error } = await client.rpc("record_node_heartbeat", {
@@ -600,12 +606,12 @@ export async function recordNodeHeartbeatRpc(
     });
     if (error) {
       console.warn("record_node_heartbeat RPC note:", error.message);
-      return null;
+      return { data: null, error: error.message };
     }
-    return (data as HeartbeatResult) ?? null;
+    return { data: (data as HeartbeatResult) ?? null, error: data ? null : "empty result" };
   } catch (err: any) {
     console.warn("record_node_heartbeat RPC exception:", err?.message || err);
-    return null;
+    return { data: null, error: String(err?.message || err) };
   }
 }
 

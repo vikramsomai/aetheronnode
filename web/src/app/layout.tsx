@@ -153,7 +153,7 @@ const jsonLdStructuredData = {
           "acceptedAnswer": {
             "@type": "Answer",
             "text":
-              "Epochs are automatically calculated per UTC calendar month starting from Epoch 1 in November 2026. Nodes maintaining daily uptime over 30 minutes accrue streaks for up to a 1.25x point multiplier and qualify for a daily +50 point claim bonus.",
+              "Each epoch is one UTC calendar month and each season has 12 epochs. Season 1, Epoch 1 began on 1 December 2026; a new season starts every 1 December automatically. Nodes maintaining daily uptime over 30 minutes accrue streaks for up to a 1.25x point multiplier and qualify for a daily +50 point claim bonus.",
           },
         },
       ],

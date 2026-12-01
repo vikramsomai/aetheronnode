@@ -31,15 +31,21 @@ function generateDeviceId() {
 
 // Only accept trusted portal origins so a page cannot redirect the extension
 // (and the user's token) to an attacker-controlled server.
+// localhost is accepted only in development builds (the production build sets
+// ALLOW_DEV_ORIGINS to false in config.js).
+const ALLOW_DEV_ORIGINS =
+  typeof AETHERON_CONFIG !== "undefined" && AETHERON_CONFIG.ALLOW_DEV_ORIGINS === true;
+const DEFAULT_PORTAL_ORIGIN =
+  typeof AETHERON_CONFIG !== "undefined" ? AETHERON_CONFIG.DEFAULT_PORTAL_ORIGIN : "https://app.aetheronnode.com";
+
 function isAllowedPortalOrigin(origin) {
   try {
-    const host = new URL(origin).hostname.toLowerCase();
-    return (
-      host === "aetheronnode.com" ||
-      host.endsWith(".aetheronnode.com") ||
-      host === "localhost" ||
-      host === "127.0.0.1"
-    );
+    const url = new URL(origin);
+    const host = url.hostname.toLowerCase();
+    if (host === "aetheronnode.com" || host === "app.aetheronnode.com") {
+      return url.protocol === "https:";
+    }
+    return ALLOW_DEV_ORIGINS && (host === "localhost" || host === "127.0.0.1");
   } catch (e) {
     return false;
   }
@@ -116,13 +122,15 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 // Resolve the dynamic telemetry endpoint URL
+// The saved portal origin is only used if it is still allowed (a dev
+// localhost value saved earlier is ignored by a production build).
+function portalOriginOf(state) {
+  const saved = state && state.portalOrigin;
+  return (saved && isAllowedPortalOrigin(saved) ? saved : DEFAULT_PORTAL_ORIGIN).replace(/\/$/, "");
+}
+
 function getTelemetryEndpoint(state) {
-  const origin =
-    state.portalOrigin ||
-    (typeof AETHERON_CONFIG !== "undefined"
-      ? AETHERON_CONFIG.DEFAULT_PORTAL_ORIGIN
-      : "https://app.aetheronnode.com");
-  return `${origin.replace(/\/$/, "")}/api/node/telemetry`;
+  return `${portalOriginOf(state)}/api/node/telemetry`;
 }
 
 // Refresh the Supabase access token when it is expired/near expiry.
@@ -328,7 +336,7 @@ function scheduleRetry() {
 // or routes the user's traffic — only these fixed GETs are ever made.
 async function probeLatency(state) {
   const cfg = typeof AETHERON_CONFIG !== "undefined" ? AETHERON_CONFIG : null;
-  const origin = (state.portalOrigin || "https://app.aetheronnode.com").replace(/\/$/, "");
+  const origin = portalOriginOf(state);
   const paths = (cfg && cfg.LATENCY_PROBE_PATHS) || ["/"];
   const samples = (cfg && cfg.LATENCY_PROBE_SAMPLES) || 3;
   const headers = {};
@@ -472,6 +480,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         userEmail: null,
         referralCode: null,
         isConnected: false,
+        ownSession: false,
         webMismatchEmail: null,
       },
       () => {
@@ -482,76 +491,123 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 
   if (request.action === "auth_sync" && request.payload) {
-    const { token, refreshToken, userId, userEmail, referralCode, portalOrigin } =
-      request.payload;
-    // Supabase sends expires_at in Unix SECONDS; normalize to milliseconds.
-    let tokenExpiresAt = request.payload.tokenExpiresAt || request.payload.expiresAt || 0;
-    if (tokenExpiresAt && tokenExpiresAt < 1e12) tokenExpiresAt *= 1000;
+    const p = request.payload;
+    const incomingUserId = p.userId || null;
+    const userEmail = p.userEmail || null;
+    // force: explicit sign-in from the popup (may switch accounts).
+    // isOwnSession: the tokens already belong to the extension (password sign-in).
+    const force = request.force === true;
+    const isOwnSession = request.isOwnSession === true;
+    const origin = p.portalOrigin && isAllowedPortalOrigin(p.portalOrigin) ? p.portalOrigin : null;
 
-    const incomingUserId = userId || null;
-    const valid = Boolean(userEmail && (incomingUserId || token));
+    if (!incomingUserId || !userEmail) {
+      // An unauthenticated web tab must never log out or reset a running node.
+      sendResponse({ status: "ignored_invalid_payload" });
+      return true;
+    }
 
-    chrome.storage.local.get(null, (stored) => {
+    chrome.storage.local.get(null, async (stored) => {
       const storedUserId = stored.userId || null;
+      const sameUser = storedUserId === incomingUserId;
 
-      // If the incoming payload is empty or invalid (e.g. from an unauthenticated web tab):
-      // The extension runs independently as a residential background node.
-      // An unauthenticated web tab must NEVER log out or reset an active extension!
-      if (!valid) {
-        sendResponse({
-          status: "ignored_invalid_payload",
-          isAuthenticated: Boolean(stored.isAuthenticated),
-          userEmail: stored.userEmail,
+      // A DIFFERENT account on the web: keep earning for the extension's account
+      // and show a notice; only an explicit popup action switches accounts.
+      if (storedUserId && !sameUser && !force) {
+        chrome.storage.local.set({ webMismatchEmail: userEmail }, () => {
+          sendResponse({ status: "mismatch", userEmail: stored.userEmail, webMismatchEmail: userEmail });
         });
         return;
       }
 
-      const adoptOrUpdate = (status) => {
-        const updateData = {
-          isAuthenticated: true,
-          token: token || null,
-          refreshToken: refreshToken || null,
-          tokenExpiresAt: tokenExpiresAt || 0,
-          userId: incomingUserId,
-          userEmail,
-          isConnected: true, // auto-connect so heartbeats run and points accrue
-          webMismatchEmail: null,
-          referralCode:
-            referralCode || `AETH-${(incomingUserId || "VIP99").slice(0, 6).toUpperCase()}`,
-        };
-        if (portalOrigin && typeof portalOrigin === "string" && isAllowedPortalOrigin(portalOrigin)) {
-          updateData.portalOrigin = portalOrigin;
-        }
-        chrome.storage.local.set(updateData, () => {
+      // Same account and the extension already has its own session: nothing to do.
+      if (sameUser && stored.ownSession && stored.refreshToken && !force) {
+        chrome.storage.local.set({ webMismatchEmail: null }, () => {
           startNode();
-          sendResponse({ status, userEmail });
+          sendResponse({ status: "synced", userEmail, ownSession: true });
         });
-      };
-
-      // 1) Logged out -> adopt the incoming web session automatically.
-      if (!storedUserId) {
-        adoptOrUpdate("synced");
         return;
       }
 
-      // 2) Same account -> silently refresh tokens, keep heartbeats running.
-      if (storedUserId === incomingUserId) {
-        chrome.storage.local.set(
-          { token: token || stored.token, refreshToken: refreshToken || stored.refreshToken, tokenExpiresAt: tokenExpiresAt || stored.tokenExpiresAt, webMismatchEmail: null },
-          () => {
-            startNode();
-            sendResponse({ status: "synced", userEmail });
-          }
-        );
-        return;
+      let update;
+      if (isOwnSession) {
+        update = sessionToStorage({ ...p, userId: incomingUserId }, origin, true);
+      } else {
+        // Trade the dashboard's token for a separate extension session. If the
+        // server cannot (not configured yet), fall back to the dashboard session.
+        const portal = origin || stored.portalOrigin || DEFAULT_PORTAL_ORIGIN;
+        const own = p.token ? await requestOwnSession(portal, { token: p.token }) : null;
+        update = own && own.ok
+          ? sessionToStorage(own.session, origin, true)
+          : sessionToStorage({ ...p, userId: incomingUserId }, origin, false);
       }
 
-      // 3) DIFFERENT account on the web -> DO NOT overwrite or stop. Keep earning
-      // for the extension's account; surface a non-intrusive notice for the popup.
-      chrome.storage.local.set({ webMismatchEmail: userEmail }, () => {
-        sendResponse({ status: "mismatch", userEmail: stored.userEmail, webMismatchEmail: userEmail });
+      chrome.storage.local.set(update, () => {
+        startNode();
+        sendResponse({ status: "synced", userEmail: update.userEmail, ownSession: update.ownSession });
+      });
+    });
+    return true;
+  }
+
+  // One-time link code from Dashboard > Profile.
+  if (request.action === "link_code" && typeof request.code === "string") {
+    chrome.storage.local.get(null, async (stored) => {
+      const portal =
+        (stored.portalOrigin && isAllowedPortalOrigin(stored.portalOrigin) && stored.portalOrigin) ||
+        DEFAULT_PORTAL_ORIGIN;
+      const own = await requestOwnSession(portal, { code: request.code });
+      if (!own || !own.ok) {
+        sendResponse({ status: "error", error: (own && own.error) || "Could not reach the dashboard. Try again." });
+        return;
+      }
+      const update = sessionToStorage(own.session, null, true);
+      chrome.storage.local.set(update, () => {
+        startNode();
+        sendResponse({ status: "synced", userEmail: update.userEmail });
       });
     });
     return true;
   }
 });
+
+// Ask the dashboard server for the extension's OWN Supabase session, proven by
+// the dashboard's access token or a one-time link code. Sharing the dashboard's
+// refresh token makes both clients rotate the same token, which Supabase can
+// treat as token theft and revoke the session everywhere.
+async function requestOwnSession(origin, { token, code }) {
+  if (!isAllowedPortalOrigin(origin)) return null;
+  try {
+    const res = await fetch(`${origin.replace(/\/$/, "")}/api/extension/session`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(code ? { code } : {}),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data && data.success && data.token) return { ok: true, session: data };
+    return { ok: false, status: res.status, error: data && data.error };
+  } catch (e) {
+    return { ok: false, status: 0 };
+  }
+}
+
+function sessionToStorage(s, portalOrigin, ownSession) {
+  let expiresAt = Number(s.expiresAt || s.tokenExpiresAt) || 0;
+  if (expiresAt && expiresAt < 1e12) expiresAt *= 1000; // Supabase sends seconds
+  return {
+    isAuthenticated: true,
+    token: s.token || null,
+    refreshToken: s.refreshToken || null,
+    tokenExpiresAt: expiresAt,
+    userId: s.userId,
+    userEmail: s.userEmail,
+    ownSession: Boolean(ownSession),
+    webMismatchEmail: null,
+    isConnected: true, // auto-connect so heartbeats run and points accrue
+    referralCode:
+      s.referralCode || `AETH-${String(s.userId).replace(/-/g, "").slice(0, 12).toUpperCase()}`,
+    ...(portalOrigin ? { portalOrigin } : {}),
+  };
+}

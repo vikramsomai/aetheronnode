@@ -100,7 +100,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "When do points convert to tokens?",
-    a: "Epochs are 30-day accounting periods. Points accrued during Epoch 1 feed the Genesis snapshot. Aether Points are testnet/loyalty points with no guaranteed cash or token value.",
+    a: "Each epoch is one calendar month and each season has 12 epochs. Season 1 began on 1 December 2026, and Season 2 starts on 1 December 2027. Points accrued during Genesis (November 2026) and Season 1 feed the first snapshot. Aether Points are testnet/loyalty points with no guaranteed cash or token value.",
   },
 ];
 
