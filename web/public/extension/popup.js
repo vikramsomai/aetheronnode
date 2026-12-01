@@ -13,6 +13,7 @@ class AetheronPopup {
       totalPoints: 0,
       epochEarnings: 0,
       todayPoints: 0,
+      todayDate: null,
       dataProcessedMB: 0,
       uptimeSeconds: 0,
       networkQuality: 0,
@@ -77,7 +78,9 @@ class AetheronPopup {
     }
     if (sameUser) {
       this.state.totalPoints = Math.max(prev.totalPoints || 0, this.state.totalPoints || 0);
-      this.state.todayPoints = Math.max(prev.todayPoints || 0, this.state.todayPoints || 0);
+      if (prev.todayDate === this.state.todayDate) {
+        this.state.todayPoints = Math.max(prev.todayPoints || 0, this.state.todayPoints || 0);
+      }
       this.state.uptimeSeconds = Math.max(prev.uptimeSeconds || 0, this.state.uptimeSeconds || 0);
       if (this.state.epochEarnings !== undefined) {
         this.state.epochEarnings = this.state.totalPoints;
@@ -542,16 +545,27 @@ class AetheronPopup {
             this.state.totalPoints || 0,
             data.totalPoints ?? data.node.epochEarnings ?? 0
           );
+          const todayUtc = new Date().toISOString().slice(0, 10);
           const updates = {
             totalPoints: serverTotal,
             epochEarnings: serverTotal,
-            todayPoints: Math.max(this.state.todayPoints || 0, data.todayPoints ?? 0),
-            uptimeSeconds: Math.max(this.state.uptimeSeconds || 0, data.node.uptimeSeconds ?? 0),
-            dataProcessedMB: Math.max(this.state.dataProcessedMB || 0, data.node.dataProcessedMB ?? 0),
-            networkQuality: data.node.networkQuality ?? this.state.networkQuality,
-            ipAddress: data.node.ipAddress ?? this.state.ipAddress,
-            ipType: data.node.ipType ?? this.state.ipType,
-            isConnected: data.node.isConnected ?? this.state.isConnected,
+            // "Today" resets at 00:00 UTC: only keep the higher value within the same UTC day.
+            todayPoints:
+              this.state.todayDate === todayUtc
+                ? Math.max(this.state.todayPoints || 0, data.todayPoints ?? 0)
+                : data.todayPoints ?? 0,
+            todayDate: todayUtc,
+            // data.node is whichever device pinged last; only adopt its per-device
+            // counters when it is THIS device.
+            ...(data.node.nodeId && data.node.nodeId === (this.state.nodeId || this.state.deviceId)
+              ? {
+                  uptimeSeconds: Math.max(this.state.uptimeSeconds || 0, data.node.uptimeSeconds ?? 0),
+                  dataProcessedMB: Math.max(this.state.dataProcessedMB || 0, data.node.dataProcessedMB ?? 0),
+                  networkQuality: data.node.networkQuality ?? this.state.networkQuality,
+                  ipAddress: data.node.ipAddress ?? this.state.ipAddress,
+                  ipType: data.node.ipType ?? this.state.ipType,
+                }
+              : {}),
             lastSyncAt: Date.now(),
           };
           chrome.storage.local.set(updates);

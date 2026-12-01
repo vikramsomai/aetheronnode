@@ -27,7 +27,7 @@ import {
   Flame,
   Sparkles,
   Clock,
-  Download
+  Trash2
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/clientFetch";
@@ -48,6 +48,7 @@ interface DailyEpochStat {
 }
 
 interface DeviceNode {
+  nodeId?: string;
   deviceId: string;
   deviceName: string;
   deviceType: "extension" | "desktop" | "mobile";
@@ -168,6 +169,8 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const [activeMetricFilter, setActiveMetricFilter] = useState<"all" | "uptime" | "bandwidth" | "referral">("all");
   const [hoveredDay, setHoveredDay] = useState<DailyEpochStat | null>(null);
   const [selectedMonthOffset, setSelectedMonthOffset] = useState<number>(0);
@@ -304,6 +307,24 @@ export default function DashboardPage() {
       console.error("Device toggle error:", err);
     } finally {
       setTogglingId(null);
+    }
+  };
+
+  // Removes an offline device so it no longer counts toward the 3-device limit.
+  // Points it already earned stay on the account.
+  const removeDevice = async (nodeId: string) => {
+    setRemovingId(nodeId);
+    try {
+      await authedFetch("/api/node/telemetry", {
+        method: "POST",
+        body: JSON.stringify({ action: "remove", nodeId }),
+      });
+      await fetchStatus();
+    } catch (err) {
+      console.error("Device remove error:", err);
+    } finally {
+      setRemovingId(null);
+      setConfirmRemoveId(null);
     }
   };
 
@@ -462,15 +483,6 @@ export default function DashboardPage() {
           >
             <Globe size={13} />
             <span className="hidden sm:inline">Chrome Web Store</span>
-          </a>
-          <a
-            href="/aetheron-node-extension.zip"
-            download="aetheron-node-extension.zip"
-            className="px-3 py-1.5 rounded-lg bg-[#26c764]/10 hover:bg-[#26c764]/20 border border-[#26c764]/30 text-[#26c764] text-xs font-medium flex items-center gap-1.5 transition-colors"
-            title="Download Aetheron Chrome Extension (.zip)"
-          >
-            <Download size={13} />
-            <span className="hidden sm:inline">Direct .zip</span>
           </a>
           <div className="w-full sm:w-44 bg-white/[0.08] h-1.5 rounded-full overflow-hidden">
             <div 
@@ -1109,6 +1121,25 @@ export default function DashboardPage() {
                     <p className="text-[10px] text-center text-[#83948a] mt-1.5">
                       {isOnline ? "Active" : `Last seen: ${device.lastSeen}`}
                     </p>
+                    {!isOnline && device.nodeId && (
+                      <button
+                        onClick={() =>
+                          confirmRemoveId === device.nodeId
+                            ? removeDevice(device.nodeId!)
+                            : setConfirmRemoveId(device.nodeId!)
+                        }
+                        onBlur={() => setConfirmRemoveId((id) => (id === device.nodeId ? null : id))}
+                        disabled={removingId === device.nodeId}
+                        className="mt-2 w-full py-1 px-3 rounded-lg text-[11px] text-[#83948a] hover:text-red-400 hover:bg-red-500/10 flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                      >
+                        <Trash2 size={11} />
+                        {removingId === device.nodeId
+                          ? "Removing..."
+                          : confirmRemoveId === device.nodeId
+                            ? "Click again to remove"
+                            : "Remove device"}
+                      </button>
+                    )}
                   </div>
                 </div>
               );

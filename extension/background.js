@@ -65,6 +65,7 @@ const defaultState = {
   dataProcessedMB: 0,
   totalPoints: 0,
   todayPoints: 0,
+  todayDate: null,
   lastSyncAt: 0,
 };
 
@@ -248,12 +249,16 @@ function sendTelemetry(state) {
           // slow/out-of-order response can never overwrite a newer value with a stale
           // (lower) one. lastSyncAt is the receipt time and only moves forward.
           const nextTotal = Math.max(s.totalPoints || 0, serverTotal);
-          const nextToday = Math.max(s.todayPoints || 0, serverToday);
+          // "Today" resets at 00:00 UTC: only keep the higher value within the same UTC day.
+          const today = new Date().toISOString().slice(0, 10);
+          const nextToday =
+            s.todayDate === today ? Math.max(s.todayPoints || 0, serverToday) : serverToday;
           const nextUptime = Math.max(s.uptimeSeconds || 0, serverUptime);
           chrome.storage.local.set({
             totalPoints: nextTotal,
             epochEarnings: nextTotal, // mirror for legacy readers
             todayPoints: nextToday,
+            todayDate: today,
             uptimeSeconds: nextUptime,
             ratePerMin: serverRate || s.ratePerMin || 0,
             dataProcessedMB: Math.max(s.dataProcessedMB || 0, data.node.dataProcessedMB || 0),

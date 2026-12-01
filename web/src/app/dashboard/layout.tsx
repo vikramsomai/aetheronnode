@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Network, LayoutDashboard, Settings, Gift, Clock, LogOut, Loader2, User, Wallet } from "lucide-react";
+import { LayoutDashboard, Settings, Gift, Clock, LogOut, Loader2, User, Wallet } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { signOut, supabase, getPermanentWallet, saveWalletPermanently } from "@/lib/supabase";
@@ -219,6 +219,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <main className="flex-1 flex flex-col relative overflow-hidden bg-[#0b0f0d] min-w-0">
         <header className="h-14 border-b border-white/[0.08] flex items-center justify-between px-6 bg-[#0e1310] z-10 sticky top-0">
           <div className="flex items-center gap-3">
+            <Link href="/" className="md:hidden shrink-0">
+              <img src="/logo.svg" alt="Aetheron Protocol" className="w-7 h-7 rounded-lg object-contain" />
+            </Link>
             <h1 className="text-sm font-medium text-[#f2f7f4]">
               Dashboard
             </h1>

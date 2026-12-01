@@ -28,6 +28,10 @@ interface StatusCacheEntry {
 }
 const statusMemoryCache = new Map<string, StatusCacheEntry>();
 
+// A device is online only if it is connected AND pinged recently. Heartbeats run
+// every 60s; a closed browser or lost network never sends a "disconnect".
+const ONLINE_WINDOW_MS = 3 * 60 * 1000;
+
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const monthOffset = parseInt(searchParams.get("monthOffset") || "0", 10);
@@ -104,25 +108,30 @@ export async function GET(req: Request) {
   try {
     const rows = await fetchUserNodes(token);
     if (rows && rows.length > 0) {
-      devices = rows.map((r: any) => ({
+      devices = rows.map((r: any) => {
+        const lastPing = r.last_ping ? new Date(r.last_ping).getTime() : 0;
+        const online = Boolean(r.is_connected) && Date.now() - lastPing < ONLINE_WINDOW_MS;
+        return {
+        nodeId: r.node_id,
         deviceId: r.device_id,
         deviceName: r.device_name || "Chrome Node",
         deviceType: r.device_type || "extension",
         ipAddress: r.ip_address || "",
         ipType: r.ip_type || "residential",
         networkQuality: Number(r.network_quality) || 0,
-        isConnected: Boolean(r.is_connected),
-        status: r.is_connected ? "Online" : "Offline",
+        isConnected: online,
+        status: online ? "Online" : "Offline",
         uptimeSeconds: Number(r.uptime_seconds) || 0,
         dataProcessedMB: Number(r.data_processed_mb) || 0,
         uptimePoints: Number(r.uptime_points) || 0,
         networkPoints: Number(r.network_points) || 0,
         totalPoints: Number(r.total_points) || 0,
         miningRatePerMin: Number(r.mining_rate_per_min) || 0,
-        lastPing: r.last_ping ? new Date(r.last_ping).getTime() : 0,
-        lastSeen: r.is_connected ? "Active now" : "Offline",
+        lastPing,
+        lastSeen: online ? "Active now" : "Offline",
         joinedAt: r.created_at ? new Date(r.created_at).toLocaleDateString() : "Today",
-      }));
+        };
+      });
       const primary: any = devices[0];
       node = {
         ...state.grassNode,
@@ -146,12 +155,9 @@ export async function GET(req: Request) {
   const onlineDevices = devices.filter((d) => d.status === "Online").length;
   const offlineDevices = devices.length - onlineDevices;
 
-  // Harmonize points between fleet devices and node earnings
+  // Sum of all devices' node points (each device keeps its own number).
   const fleetDevicePoints = devices.reduce((sum, d) => sum + (d.totalPoints || 0), 0);
   const effectivePoints = Math.max(fleetDevicePoints, node.epochEarnings || 0);
-  if (devices.length > 0 && (devices[0].totalPoints || 0) < effectivePoints) {
-    devices[0].totalPoints = effectivePoints;
-  }
 
   let referralEarnings =
     referrals.tier1Earnings +

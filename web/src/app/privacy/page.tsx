@@ -39,9 +39,7 @@ export default function PrivacyPolicyPage() {
       <header className="border-b border-white/[0.08] bg-[#0c120f]/80 backdrop-blur-md sticky top-0 z-50">
         <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5 font-bold tracking-tight text-white hover:opacity-80 transition-opacity">
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-[#26c764]">
-              <Shield size={18} />
-            </div>
+            <img src="/logo.svg" alt="Aetheron Protocol" className="w-8 h-8 rounded-lg object-contain" />
             <span className="font-mono text-sm tracking-wide">AETHERON <span className="text-[#26c764]">PROTOCOL</span></span>
           </Link>
           <Link

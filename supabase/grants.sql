@@ -17,7 +17,7 @@
 
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
+-- Functions are NOT granted wholesale; see migration_2026_12_security_fixes.sql.
 
 -- Column-scoped self-service update: payout wallet + node settings only.
 REVOKE INSERT, UPDATE, DELETE ON public.profiles FROM anon, authenticated;
@@ -37,4 +37,4 @@ REVOKE INSERT, UPDATE, DELETE ON public.referrals FROM anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT SELECT ON TABLES TO anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
-    GRANT EXECUTE ON FUNCTIONS TO anon, authenticated;
+    REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated;

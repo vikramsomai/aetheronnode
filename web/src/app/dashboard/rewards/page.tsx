@@ -10,7 +10,6 @@ import {
   ShieldCheck,
   Sparkles,
   Play,
-  UserPlus,
   GitFork,
   ArrowRight,
   Zap,
@@ -62,11 +61,6 @@ export default function RewardsPage() {
   const [filterTier, setFilterTier] = useState<"all" | 1 | 2 | 3>("all");
 
   // New Referee Registration Modal
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [newEmail, setNewEmail] = useState("");
-  const [newTier, setNewTier] = useState<1 | 2 | 3>(1);
-  const [newParentId, setNewParentId] = useState<string>("");
-  const [registering, setRegistering] = useState(false);
 
   const userRef = useRef<SupabaseUser | null>(null);
   useEffect(() => {
@@ -165,37 +159,7 @@ export default function RewardsPage() {
     tier1Earnings + tier2Earnings + tier3Earnings + milestonePoints
   );
 
-  // Register a new referee into the 3-Tier Lineage
-  const handleRegisterReferee = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newEmail.trim()) return;
-    setRegistering(true);
-    try {
-      const res = await authedFetch("/api/referrals", {
-        method: "POST",
-        body: JSON.stringify({
-          action: "register",
-          email: newEmail.trim(),
-          tier: newTier,
-          parentRefereeId: newTier > 1 ? newParentId : null,
-          code: referralCode,
-        }),
-      });
-      const json = await res.json();
-      if (json.success && json.data) {
-        setReferralData(json.data);
-        setShowAddModal(false);
-        setNewEmail("");
-        setNewTier(1);
-        setNewParentId("");
-      }
-    } catch (err) {
-      console.error("Registration failed:", err);
-    } finally {
-      setRegistering(false);
-    }
-  };
-
+  // Filtered referrals list
   // Filtered referrals list
   const filteredReferrals = referralsList.filter((ref) => {
     if (filterTier === "all") return true;
@@ -235,15 +199,6 @@ export default function RewardsPage() {
           <p className="text-sm text-[#849389] mt-1">
             Aetheron 3-Tier Commission Cascade (20% / 10% / 5%) and 100-Hour Uptime Milestones.
           </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
-          >
-            <UserPlus size={14} className="text-[#26c764]" />
-            Register Referee
-          </button>
         </div>
       </div>
 
@@ -559,104 +514,6 @@ export default function RewardsPage() {
         )}
       </div>
 
-      {/* Register Referee Modal */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-          <div className="w-full max-w-md p-6 rounded-2xl bg-[#111613] border border-white/[0.12] shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <UserPlus size={16} className="text-[#26c764]" />
-                Register New Referee Node
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                aria-label="Close registration dialog"
-                className="text-xs text-[#849389] hover:text-white p-1 rounded-md transition-colors"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleRegisterReferee} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#849389]">Referee Email Address</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="operator@domain.com"
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/10 text-white text-xs focus:outline-none focus:border-[#26c764]"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#849389]">Select Network Tier</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[1, 2, 3].map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => {
-                        setNewTier(t as 1 | 2 | 3);
-                        if (t === 1) setNewParentId("");
-                      }}
-                      className={`p-2.5 rounded-xl border text-xs font-semibold transition-colors ${
-                        newTier === t
-                          ? "bg-[#26c764] text-[#041007] border-[#26c764]"
-                          : "bg-black/30 border-white/10 text-white hover:bg-white/5"
-                      }`}
-                    >
-                      Tier {t} ({t === 1 ? "20%" : t === 2 ? "10%" : "5%"})
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {newTier > 1 && (
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[#849389]">
-                    Parent Referee ({newTier === 2 ? "Select Tier 1 Inviter" : "Select Tier 2 Inviter"})
-                  </label>
-                  <select
-                    value={newParentId}
-                    onChange={(e) => setNewParentId(e.target.value)}
-                    required
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-[#26c764]"
-                  >
-                    <option value="">Select Parent Inviter...</option>
-                    {referralsList
-                      .filter((r) => r.tier === newTier - 1)
-                      .map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.email} (Tier {p.tier})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="pt-2 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-[#849389] transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={registering}
-                  className="px-5 py-2 rounded-xl bg-[#26c764] hover:bg-[#2fe072] text-[#041007] font-bold text-xs transition-colors flex items-center gap-1.5"
-                >
-                  {registering ? "Registering..." : "Add to Lineage Tree"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

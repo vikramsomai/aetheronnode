@@ -633,3 +633,19 @@ export async function setNodeConnectionRpc(
     return false;
   }
 }
+
+// Deletes one of the caller's own devices. Returns rows removed, or null on error.
+export async function removeNodeRpc(token: string, nodeId: string): Promise<number | null> {
+  try {
+    const client = userScopedClient(token);
+    const { data, error } = await client.rpc("remove_node", { p_node_id: nodeId });
+    if (error) {
+      console.warn("remove_node RPC note:", error.message);
+      return null;
+    }
+    return Number((data as any)?.removed) || 0;
+  } catch (err: any) {
+    console.warn("remove_node RPC exception:", err?.message || err);
+    return null;
+  }
+}

@@ -35,6 +35,7 @@ export interface MonthEpochData {
 }
 
 export interface DeviceNode {
+  nodeId?: string; // node_telemetry.node_id (present for DB-backed devices)
   deviceId: string;
   deviceName: string;
   deviceType: "extension" | "desktop" | "mobile";

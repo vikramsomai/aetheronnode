@@ -3,7 +3,7 @@
 import { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Network, Mail, Lock, ArrowRight, Loader2, User, Gift, CheckCircle2 } from "lucide-react";
+import { Mail, Lock, ArrowRight, Loader2, User, Gift, CheckCircle2 } from "lucide-react";
 import { signUpWithEmail, signInWithGoogle, supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/clientFetch";
 import { goToDashboard } from "@/lib/appUrl";

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { updateGrassNode, toggleFleetDevice, getFleetState } from "@/lib/nodeStore";
-import { recordNodeHeartbeatRpc, setNodeConnectionRpc, fetchUserNodes, userScopedClient } from "@/lib/supabase";
+import { recordNodeHeartbeatRpc, setNodeConnectionRpc, removeNodeRpc, fetchUserNodes, userScopedClient } from "@/lib/supabase";
 import { verifyRequestUser } from "@/lib/auth";
 import { getEpochInfo } from "@/lib/epoch";
 
@@ -12,6 +12,8 @@ import { getEpochInfo } from "@/lib/epoch";
 // residential+quality gate, 3-tier referral propagation) in one transaction.
 
 const MAX_DEVICES_PER_USER = 3;
+// Only devices seen in this window count toward the limit (old installs age out).
+const DEVICE_ACTIVE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const HEARTBEAT_MIN_INTERVAL_MS = 35000; // 35s per (user, device) cooldown (scaled for 60s heartbeats)
 
 // Best-effort per-instance rate limiter. Serverless instances keep their own map;
@@ -75,7 +77,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const { action, deviceId, nodeId, networkQuality, isConnected, deviceType, addedMb } = body;
+  const { action, deviceId, nodeId, networkQuality, isConnected, deviceType } = body;
   const { userId, email: userEmail, token } = user;
 
   try {
@@ -107,6 +109,22 @@ export async function POST(req: Request) {
       });
     }
 
+    // Remove one of the user's own devices (frees a slot under the device limit).
+    if (action === "remove") {
+      const target = typeof nodeId === "string" ? nodeId.slice(0, 64) : "";
+      if (!target) {
+        return NextResponse.json({ success: false, error: "nodeId is required." }, { status: 400 });
+      }
+      const removed = await removeNodeRpc(token, target);
+      if (removed === null) {
+        return NextResponse.json(
+          { success: false, error: "Could not remove device. Please try again." },
+          { status: 503 }
+        );
+      }
+      return NextResponse.json({ success: true, action: "removed", removed });
+    }
+
     // Server-side heartbeat rate limit (per user+device).
     const deviceKey = String(deviceId || nodeId || userId).slice(0, 64);
     if (rateLimited(`${userId}:${deviceKey}`)) {
@@ -120,11 +138,14 @@ export async function POST(req: Request) {
     try {
       const rows = await fetchUserNodes(token);
       const known = new Set((rows || []).map((r: any) => r.device_id));
-      if (!known.has(deviceKey) && (rows?.length || 0) >= MAX_DEVICES_PER_USER) {
+      const activeCount = (rows || []).filter(
+        (r: any) => r.last_ping && Date.now() - new Date(r.last_ping).getTime() < DEVICE_ACTIVE_WINDOW_MS
+      ).length;
+      if (!known.has(deviceKey) && activeCount >= MAX_DEVICES_PER_USER) {
         return NextResponse.json(
           {
             success: false,
-            error: `Device limit reached (max ${MAX_DEVICES_PER_USER} per account).`,
+            error: `Device limit reached (max ${MAX_DEVICES_PER_USER} active per account). Remove an old device from the dashboard.`,
           },
           { status: 403 }
         );
@@ -142,12 +163,9 @@ export async function POST(req: Request) {
     const devType =
       deviceType === "desktop" || deviceType === "mobile" ? deviceType : "extension";
 
-    const sanitizedAddedMb =
-      typeof addedMb === "number" && addedMb >= 0
-        ? Math.min(25, Math.round(addedMb * 10) / 10)
-        : connectBool
-        ? Math.round((1.2 * (sanitizedQuality / 100)) * 10) / 10
-        : 0;
+    // Data processed is computed by the database from verified uptime; the
+    // client's addedMb is not trusted. This value only feeds the in-memory cache.
+    const sanitizedAddedMb = 0;
 
     // Authoritative heartbeat: telemetry + daily stats + profile + referral in one TX.
     const result = await recordNodeHeartbeatRpc(token, {
@@ -165,7 +183,6 @@ export async function POST(req: Request) {
       ipType,
       quality: sanitizedQuality,
       isConnected: connectBool,
-      addedMb: sanitizedAddedMb,
     });
 
     // Keep the in-memory fleet cache warm for the immediate response/fleet view.
@@ -270,7 +287,9 @@ export async function POST(req: Request) {
       node: nodePayload,
       todayPoints: result?.today_points ?? nodePayload.networkPoints ?? 0,
       // Canonical top-level fields consumed by the Chrome extension background worker.
-      total_points: result?.total_points ?? nodePayload.epochEarnings ?? 0,
+      // Account-wide total (all devices + referrals + bonuses) so the extension
+      // shows the same number as the dashboard.
+      total_points: result?.profile_total_points ?? nodePayload.epochEarnings ?? 0,
       today_points: result?.today_points ?? nodePayload.networkPoints ?? 0,
       uptime_seconds: result?.uptime_seconds ?? nodePayload.uptimeSeconds ?? 0,
       network_quality: result?.network_quality ?? nodePayload.networkQuality ?? 0,

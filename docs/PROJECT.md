@@ -330,7 +330,7 @@ select `extension/`.
   `aetheronnode.com` domain.
 - **Extension:** `npm run build:extension` → audits MV3 compliance and packages
   `extension-dist/aetheron-extension-v<version>.zip` for the Chrome Web Store.
-- **Database:** run `supabase/schema.sql` in the Supabase SQL editor (idempotent).
+- **Database:** run `supabase/schema.sql`, then `supabase/migration_2026_12_security_fixes.sql`, in the Supabase SQL editor (both idempotent).
   Re-run after schema changes; ensure grants are applied.
 
 ---

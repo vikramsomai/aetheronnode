@@ -1,3 +1,5 @@
+-- !! SUPERSEDED: record_node_heartbeat and claim_daily_bonus below are replaced by
+-- !! migration_2026_12_security_fixes.sql. If you re-run this file, run that one again after it.
 -- ==============================================================================
 -- AETHERON PROTOCOL: AUTOMATIC CALENDAR-MONTH EPOCH & DAILY STREAK / CLAIM BONUS
 -- Run this in Supabase SQL Editor (Dashboard -> SQL Editor -> New Query -> Run)

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Network, Mail, Lock, ArrowRight, Loader2 } from "lucide-react";
+import { Mail, Lock, ArrowRight, Loader2 } from "lucide-react";
 import { signInWithEmail, signInWithGoogle, supabase } from "@/lib/supabase";
 import { goToDashboard } from "@/lib/appUrl";
 

@@ -62,25 +62,6 @@ export async function linkSignup(token: string, childId: string, code: string): 
   }
 }
 
-// Propagate commission for a child's newly earned points up 3 tiers (20/10/5).
-export async function recordCommission(
-  token: string,
-  childId: string,
-  points: number
-): Promise<boolean> {
-  if (!Number.isFinite(points) || points <= 0) return false;
-  try {
-    const client = userScopedClient(token);
-    const { error } = await client.rpc("apply_referral_commission", {
-      p_child: childId,
-      p_points: points,
-    });
-    return !error;
-  } catch {
-    return false;
-  }
-}
-
 // Current cumulative points for a user (max across their device rows) from the DB.
 export async function getNodeTotalPoints(token: string, userId: string): Promise<number> {
   try {

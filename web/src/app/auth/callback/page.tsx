@@ -6,6 +6,34 @@ import Link from "next/link";
 import { Loader2, AlertCircle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { goToDashboard } from "@/lib/appUrl";
+import { authedFetch } from "@/lib/clientFetch";
+
+const PENDING_REF_KEY = "aetheron_pending_ref_code";
+
+// Google sign-ups cannot carry the referral code through OAuth, so /signup stores
+// it locally and we link it here once the session exists. The database ignores
+// it unless this is a new account that has no referrer yet.
+async function linkPendingReferral() {
+  let code: string | null = null;
+  try {
+    code = localStorage.getItem(PENDING_REF_KEY);
+  } catch {
+    return;
+  }
+  if (!code) return;
+  try {
+    await authedFetch("/api/referrals", {
+      method: "POST",
+      body: JSON.stringify({ action: "link_signup", code }),
+    });
+  } catch {
+    // best-effort: never block sign-in on referral linking
+  } finally {
+    try {
+      localStorage.removeItem(PENDING_REF_KEY);
+    } catch {}
+  }
+}
 
 // Client-side OAuth (PKCE) callback.
 //
@@ -54,6 +82,7 @@ function CallbackContent() {
           return;
         }
 
+        await linkPendingReferral();
         if (!cancelled) goToDashboard();
       } catch (e) {
         if (!cancelled)
