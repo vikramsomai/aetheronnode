@@ -26,6 +26,7 @@ const PASSTHROUGH_PREFIXES = [
   "/login",
   "/signup",
   "/privacy",
+  "/terms",
   "/auth",
   "/api",
   "/_next",

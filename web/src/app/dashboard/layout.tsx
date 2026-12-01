@@ -262,9 +262,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             Node measures uptime &amp; public-endpoint latency only — no proxy or traffic routing.
             Aether Points are testnet/loyalty points with no guaranteed cash value.
           </span>
-          <Link href="/privacy" className="text-[#26c764] hover:underline shrink-0">
-            Privacy &amp; Disclosures
-          </Link>
+          <div className="flex items-center gap-4 shrink-0">
+            <Link href="/privacy" className="text-[#26c764] hover:underline">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="text-[#26c764] hover:underline">
+              Terms &amp; Conditions
+            </Link>
+          </div>
         </footer>
       </main>
     </div>

@@ -73,7 +73,6 @@ const defaultState = {
 // with 0 defaults — that is what previously reset points/uptime. Existing progress
 // in chrome.storage.local is always preserved.
 chrome.runtime.onInstalled.addListener(() => {
-  console.log("⚡ Aetheron Protocol Service Worker Installed (v2.1.5 Production)");
   chrome.storage.local.get(null, (existing) => {
     const init = {};
     for (const key of Object.keys(defaultState)) {
@@ -191,13 +190,8 @@ function sendTelemetry(state) {
       "Content-Type": "application/json",
     };
     if (s.token) headers["Authorization"] = `Bearer ${s.token}`;
-    if (s.userId) headers["x-node-user-id"] = s.userId;
-
-    // Measure verified benchmark bandwidth processed during this tick
-    const qualityRatio = Math.max(0.25, ((s.networkQuality || 95) / 100));
-    const addedMb = s.isConnected
-      ? Math.round((1.2 + (Math.random() * 0.8)) * qualityRatio * 10) / 10
-      : 0;
+    // Data measured is derived on the server from verified uptime; the client
+    // does not report it.
 
     fetch(endpoint, {
       method: "POST",
@@ -210,7 +204,6 @@ function sendTelemetry(state) {
         jitterMs: s.jitterMs ?? null,
         isConnected: Boolean(s.isConnected),
         deviceType: "extension",
-        addedMb,
       }),
     })
       .then((res) => {
@@ -482,7 +475,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         webMismatchEmail: null,
       },
       () => {
-        console.log("⚡ Aetheron Node logged out");
         sendResponse({ status: "logged_out" });
       }
     );
@@ -531,7 +523,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           updateData.portalOrigin = portalOrigin;
         }
         chrome.storage.local.set(updateData, () => {
-          console.log("⚡ Synced Aetheron user session:", userEmail, "->", status);
           startNode();
           sendResponse({ status, userEmail });
         });
@@ -558,7 +549,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       // 3) DIFFERENT account on the web -> DO NOT overwrite or stop. Keep earning
       // for the extension's account; surface a non-intrusive notice for the popup.
       chrome.storage.local.set({ webMismatchEmail: userEmail }, () => {
-        console.log("⚡ Web account differs; keeping extension account", stored.userEmail);
         sendResponse({ status: "mismatch", userEmail: stored.userEmail, webMismatchEmail: userEmail });
       });
     });

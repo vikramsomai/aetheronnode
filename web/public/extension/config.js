@@ -2,8 +2,7 @@
 
 const AETHERON_CONFIG = {
   NAME: "Aetheron Node",
-  VERSION: "2.2.1",
-  NETWORK: "Epoch 1 Genesis",
+  VERSION: "2.3.0",
 
   // Production dashboard endpoint (the app lives on the `app.` subdomain;
   // the apex aetheronnode.com serves the marketing site).
@@ -23,11 +22,6 @@ const AETHERON_CONFIG = {
   SUPABASE_ANON_KEY: "sb_publishable_bw_ULpET94AQWw1OATl6KA_DB6l2PPJ",
   SUPABASE_AUTH_URL:
     "https://nudkbpzdqeflbiizogwk.supabase.co/auth/v1/token?grant_type=password",
-
-  // Node Telemetry Parameters (Uptime Rate / Epoch Points)
-  BASE_UPTIME_RATE_PER_MIN: 1.25,
-  BANDWIDTH_RATE_PER_MB: 1.5,
-  TELEMETRY_INTERVAL_SECONDS: 3,
 
   // Curated, safe allowlist of public endpoints used for real RTT latency &
   // stability benchmarking. All three are SAME-ORIGIN paths resolved against the

@@ -21,6 +21,8 @@
 --     per account, within 7 days of signup, never to self or own downline; email
 --     sign-ups are linked by the signup trigger from metadata.
 --  5. remove_node RPC; get_network_stats counts nodes pinged in the last 3 min.
+--  6. Daily ledger: every credit (accrual, referral, welcome, daily bonus) is
+--     written to today's UTC row; only today's row is is_live.
 -- ==============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -32,6 +34,21 @@ ALTER TABLE public.daily_epoch_stats
 UPDATE public.daily_epoch_stats
    SET uptime_seconds = round(uptime_hours * 3600)
  WHERE uptime_seconds = 0 AND COALESCE(uptime_hours, 0) > 0;
+
+-- Point columns share one precision (4 decimals) so per-minute credits such as
+-- a 20% commission of 1.09 (= 0.218) are stored exactly everywhere, and the sum
+-- of a user's daily rows matches profiles.total_points instead of drifting.
+ALTER TABLE public.profiles
+    ALTER COLUMN total_points TYPE NUMERIC(18, 4);
+ALTER TABLE public.node_telemetry
+    ALTER COLUMN uptime_points  TYPE NUMERIC(18, 4),
+    ALTER COLUMN network_points TYPE NUMERIC(18, 4),
+    ALTER COLUMN total_points   TYPE NUMERIC(18, 4);
+ALTER TABLE public.daily_epoch_stats
+    ALTER COLUMN uptime_points    TYPE NUMERIC(18, 4),
+    ALTER COLUMN bandwidth_points TYPE NUMERIC(18, 4),
+    ALTER COLUMN referral_points  TYPE NUMERIC(18, 4),
+    ALTER COLUMN total_points     TYPE NUMERIC(18, 4);
 
 -- ---------------------------------------------------------------------------
 -- 1. Drop every overload of the heartbeat / claim RPCs (older migrations left
@@ -50,6 +67,72 @@ BEGIN
         EXECUTE 'DROP FUNCTION IF EXISTS ' || r.func_sig || ' CASCADE;';
     END LOOP;
 END $$;
+
+-- ---------------------------------------------------------------------------
+-- 1b. Daily ledger helpers. EVERY point credit (node accrual, referral
+--     commission, welcome boosts, daily bonus) lands in the user's row for the
+--     current UTC day, so the sum of a user's daily rows equals profiles.total_points
+--     and the chart / "today" numbers include every kind of point.
+--     Only today's row is is_live; older rows are switched off on each write.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public._today_epoch_day(OUT o_epoch INT, OUT o_day INT, OUT o_label TEXT)
+LANGUAGE sql STABLE
+SET search_path = public, pg_temp
+AS $$
+    SELECT GREATEST(1, (EXTRACT(YEAR FROM t)::INT - 2026) * 12 + EXTRACT(MONTH FROM t)::INT - 10),
+           EXTRACT(DAY FROM t)::INT,
+           to_char(t, 'Mon DD')
+      FROM (SELECT now() AT TIME ZONE 'UTC' AS t) s
+$$;
+
+CREATE OR REPLACE FUNCTION public._mark_today_live(p_user UUID, p_epoch INT, p_day INT)
+RETURNS VOID
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+    UPDATE public.daily_epoch_stats
+       SET is_live = FALSE
+     WHERE user_id = p_user AND is_live
+       AND NOT (epoch = p_epoch AND day_number = p_day);
+$$;
+
+-- Adds p_points to the user's row for today (creating it if needed).
+-- p_referral = TRUE also counts them in referral_points.
+CREATE OR REPLACE FUNCTION public._credit_today(p_user UUID, p_points NUMERIC, p_referral BOOLEAN DEFAULT FALSE)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    d RECORD;
+BEGIN
+    IF p_user IS NULL OR COALESCE(p_points, 0) = 0 THEN
+        RETURN;
+    END IF;
+    SELECT * INTO d FROM public._today_epoch_day();
+    INSERT INTO public.daily_epoch_stats (
+        user_id, epoch, day_number, date_label, referral_points, total_points, is_live, updated_at
+    ) VALUES (
+        p_user, d.o_epoch, d.o_day, d.o_label,
+        CASE WHEN p_referral THEN p_points ELSE 0 END, p_points, TRUE, now()
+    )
+    ON CONFLICT (user_id, epoch, day_number) DO UPDATE SET
+        referral_points = daily_epoch_stats.referral_points + EXCLUDED.referral_points,
+        total_points    = daily_epoch_stats.total_points + EXCLUDED.total_points,
+        is_live         = TRUE,
+        updated_at      = now();
+    PERFORM public._mark_today_live(p_user, d.o_epoch, d.o_day);
+END;
+$$;
+
+-- One-time cleanup: nothing ever cleared is_live before, so every past day was
+-- still flagged live. Only today's row may be live.
+UPDATE public.daily_epoch_stats s
+   SET is_live = FALSE
+  FROM public._today_epoch_day() t
+ WHERE s.is_live AND NOT (s.epoch = t.o_epoch AND s.day_number = t.o_day);
 
 -- ---------------------------------------------------------------------------
 -- 2. record_node_heartbeat
@@ -256,6 +339,7 @@ BEGIN
         total_points     = daily_epoch_stats.total_points + EXCLUDED.total_points,
         is_live          = TRUE,
         updated_at       = now();
+    PERFORM public._mark_today_live(p_user_id, v_epoch, v_day);
 
     -- 3-tier referral commission on the positive delta only.
     IF v_delta > 0 THEN
@@ -271,6 +355,7 @@ BEGIN
          WHERE id = p_user_id AND welcome_boost_paid = FALSE;
         IF FOUND THEN
             v_welcome := 1000;
+            PERFORM public._credit_today(p_user_id, 1000);
             FOR v_par IN
                 SELECT parent_id FROM public.referral_edges
                  WHERE child_id = p_user_id AND tier = 1
@@ -285,6 +370,7 @@ BEGIN
                            total_points = COALESCE(total_points, 0) + 1000,
                            updated_at = now()
                      WHERE id = v_par;
+                    PERFORM public._credit_today(v_par, 1000);
                 END IF;
             END LOOP;
         END IF;
@@ -430,10 +516,7 @@ BEGIN
            updated_at = now()
      WHERE id = p_user_id;
 
-    UPDATE public.daily_epoch_stats
-       SET total_points = total_points + 50,
-           updated_at = now()
-     WHERE user_id = p_user_id AND epoch = v_epoch AND day_number = v_day;
+    PERFORM public._credit_today(p_user_id, 50);
 
     RETURN jsonb_build_object(
         'success', true,
@@ -572,6 +655,9 @@ BEGIN
            total_points = COALESCE(total_points, 0) + 100,
            updated_at = now()
      WHERE id = p_child AND welcome_points = 0;
+    IF FOUND THEN
+        PERFORM public._credit_today(p_child, 100);
+    END IF;
 
     RETURN v_parent;
 END;
@@ -625,6 +711,7 @@ BEGIN
            SET total_points = COALESCE(total_points, 0) + v_amount,
                updated_at = now()
          WHERE id = r.parent_id;
+        PERFORM public._credit_today(r.parent_id, v_amount, TRUE);
     END LOOP;
 END;
 $$;
@@ -729,6 +816,9 @@ REVOKE EXECUTE ON FUNCTION public.sweep_offline_nodes() FROM PUBLIC, anon, authe
 REVOKE EXECUTE ON FUNCTION public.prune_historical_epoch_stats(INT) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public._link_referral(UUID, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public._credit_today(UUID, NUMERIC, BOOLEAN) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public._mark_today_live(UUID, INT, INT) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public._today_epoch_day() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.remove_node(TEXT) FROM PUBLIC, anon;
 
 REVOKE EXECUTE ON FUNCTION public.record_node_heartbeat(UUID, TEXT, TEXT, TEXT, TEXT, TEXT, INT, BOOLEAN, TEXT, NUMERIC) FROM PUBLIC, anon;

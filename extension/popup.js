@@ -107,14 +107,9 @@ class AetheronPopup {
       this.state.isAuthenticated && this.state.userId && this.state.userEmail
     );
 
-    if (isAuthed) {
-      if (authView) authView.style.display = "none";
-      if (nodeView) nodeView.style.display = "flex";
-      this.updateDisplay();
-    } else {
-      if (authView) authView.style.display = "flex";
-      if (nodeView) nodeView.style.display = "none";
-    }
+    if (authView) authView.hidden = isAuthed;
+    if (nodeView) nodeView.hidden = !isAuthed;
+    if (isAuthed) this.updateDisplay();
   }
 
   setupEventListeners() {
@@ -124,11 +119,11 @@ class AetheronPopup {
       syncBtn.addEventListener("click", () => this.attemptAutoSyncFromTabs(false));
     }
 
-    // Open Dashboard Button
-    const openDashBtn = document.getElementById("auth-open-dash-btn");
-    if (openDashBtn) {
-      openDashBtn.addEventListener("click", () => {
-        chrome.tabs.create({ url: `${this.getPortalOrigin()}/dashboard` });
+    const signupLink = document.getElementById("signup-link");
+    if (signupLink) {
+      signupLink.addEventListener("click", (e) => {
+        e.preventDefault();
+        chrome.tabs.create({ url: `${this.getPortalOrigin()}/signup` });
       });
     }
 
@@ -238,35 +233,30 @@ class AetheronPopup {
   }
 
   setupAccordions() {
-    const keyHeader = document.getElementById("header-key-accordion");
-    const keyBody = document.getElementById("body-key-accordion");
-    const keyArrow = document.getElementById("arrow-key");
-
-    const pwdHeader = document.getElementById("header-pwd-accordion");
-    const pwdBody = document.getElementById("body-pwd-accordion");
-    const pwdArrow = document.getElementById("arrow-pwd");
-
-    if (keyHeader && keyBody) {
-      keyHeader.addEventListener("click", () => {
-        const isClosed = keyBody.style.display === "none";
-        keyBody.style.display = isClosed ? "flex" : "none";
-        if (keyArrow) keyArrow.textContent = isClosed ? "▾" : "▸";
-      });
-    }
-
-    if (pwdHeader && pwdBody) {
-      pwdHeader.addEventListener("click", () => {
-        const isClosed = pwdBody.style.display === "none";
-        pwdBody.style.display = isClosed ? "flex" : "none";
-        if (pwdArrow) pwdArrow.textContent = isClosed ? "▾" : "▸";
+    const pairs = [
+      ["header-key-accordion", "body-key-accordion"],
+      ["header-pwd-accordion", "body-pwd-accordion"],
+    ];
+    for (const [headId, bodyId] of pairs) {
+      const head = document.getElementById(headId);
+      const body = document.getElementById(bodyId);
+      if (!head || !body) continue;
+      head.addEventListener("click", () => {
+        const open = head.getAttribute("aria-expanded") !== "true";
+        head.setAttribute("aria-expanded", String(open));
+        body.hidden = !open;
+        if (open) {
+          const field = body.querySelector("input");
+          if (field) field.focus();
+        }
       });
     }
   }
 
-  // 1-Click Sync with any active browser tab running the Web Dashboard
+  // Sync with any open browser tab that is signed in to the web dashboard
   async attemptAutoSyncFromTabs(silent = false) {
     const syncBtnText = document.getElementById("sync-btn-text");
-    if (!silent && syncBtnText) syncBtnText.textContent = "Scanning Browser Tabs...";
+    if (!silent && syncBtnText) syncBtnText.textContent = "Looking for a dashboard tab…";
 
     const patterns =
       typeof AETHERON_CONFIG !== "undefined"
@@ -285,7 +275,7 @@ class AetheronPopup {
       if (tabs.length === 0) {
         if (!silent) {
           this.showFeedback(
-            "No active dashboard tab open. Opening dashboard now — please log in with Google or Email!",
+            "No dashboard tab is open. Sign in on the dashboard tab that just opened, then sync again.",
             "info"
           );
           chrome.tabs.create({ url: `${this.getPortalOrigin()}/dashboard` });
@@ -324,19 +314,19 @@ class AetheronPopup {
 
       if (foundSession) {
         await this.applyAuthenticatedSession(foundSession);
-        this.showFeedback(`Linked to ${foundSession.userEmail}!`, "success");
+        this.showFeedback(`Linked to ${foundSession.userEmail}`, "success");
       } else if (!silent) {
         this.showFeedback(
-          "Dashboard tab is open, but you are not signed in yet. Please log in on the page, then click Sync again.",
+          "The dashboard tab is not signed in yet. Sign in there, then sync again.",
           "info"
         );
       }
     } catch (err) {
       if (!silent) {
-        this.showFeedback("Error scanning tabs. Try copying key from Profile instead.", "error");
+        this.showFeedback("Could not read your open tabs. Paste a link key instead.", "error");
       }
     } finally {
-      if (!silent && syncBtnText) syncBtnText.textContent = "Sync with Active Web Session";
+      if (!silent && syncBtnText) syncBtnText.textContent = "Sync from dashboard tab";
     }
   }
 
@@ -347,7 +337,7 @@ class AetheronPopup {
     const rawVal = input.value.trim();
 
     if (!rawVal) {
-      this.showFeedback("Please paste your Quick Link Key from the Dashboard Profile.", "error");
+      this.showFeedback("Paste the link key from Dashboard › Profile", "error");
       return;
     }
 
@@ -358,20 +348,25 @@ class AetheronPopup {
       }
       const data = JSON.parse(keyDataStr);
 
-      if (data && (data.userEmail || data.email)) {
+      const userId = data && (data.userId || data.uid);
+      const userEmail = data && (data.userEmail || data.email);
+      if (userId && userEmail && data.token) {
         await this.applyAuthenticatedSession({
-          userId: data.userId || data.uid,
-          userEmail: data.userEmail || data.email,
-          token: data.token || "",
+          userId,
+          userEmail,
+          token: data.token,
+          refreshToken: data.refreshToken || "",
+          expiresAt: data.expiresAt || 0,
           referralCode: data.referralCode,
           portalOrigin: data.portalOrigin,
         });
-        this.showFeedback("Pairing successful!", "success");
+        input.value = "";
+        this.showFeedback(`Linked to ${userEmail}`, "success");
       } else {
-        this.showFeedback("Invalid Quick Key format. Copy a fresh key from Profile.", "error");
+        this.showFeedback("This key is incomplete. Copy a fresh one from Dashboard › Profile", "error");
       }
     } catch (e) {
-      this.showFeedback("Could not parse Link Key. Please copy it directly from your Profile.", "error");
+      this.showFeedback("This is not a valid link key. Copy it again from Dashboard › Profile", "error");
     }
   }
 
@@ -387,12 +382,12 @@ class AetheronPopup {
     const password = passwordInput.value;
 
     if (!email || !password) {
-      this.showFeedback("Please enter both email and password.", "error");
+      this.showFeedback("Enter your email and password", "error");
       return;
     }
 
     if (submitBtn) submitBtn.disabled = true;
-    if (submitText) submitText.textContent = "Authenticating...";
+    if (submitText) submitText.textContent = "Signing in…";
 
     const authUrl =
       typeof AETHERON_CONFIG !== "undefined"
@@ -421,7 +416,7 @@ class AetheronPopup {
           data.error_description ||
           data.message ||
           data.msg ||
-          "Authentication failed. If you used Google to sign up, use 1-Click Sync!";
+          "Sign-in failed. If you signed up with Google, use Sync from dashboard tab instead.";
         this.showFeedback(message, "error");
         return;
       }
@@ -430,39 +425,47 @@ class AetheronPopup {
         await this.applyAuthenticatedSession({
           token: data.access_token,
           refreshToken: data.refresh_token,
+          expiresAt: data.expires_at || 0,
           userId: data.user.id,
           userEmail: data.user.email,
         });
         passwordInput.value = "";
         // Direct login: start the node immediately and switch to the connected view.
         this.state.isConnected = true;
-        chrome.storage.local.set({ isConnected: true, lastTickAt: Date.now() });
-        chrome.runtime.sendMessage({ type: "START_NODE" });
-        chrome.runtime.sendMessage({ action: "connect" }, () => this.syncStatusWithServer());
+        chrome.storage.local.set({ isConnected: true });
+        chrome.runtime.sendMessage({ action: "connect" }, () => this.syncStatusWithServer(true));
         this.updateDisplay();
-        this.showFeedback("Signed in. Node connecting...", "success");
       } else {
-        this.showFeedback("Unexpected auth response format.", "error");
+        this.showFeedback("Unexpected response from the sign-in service", "error");
       }
     } catch (err) {
-      this.showFeedback("Network error contacting auth gateway.", "error");
+      this.showFeedback("Could not reach the sign-in service. Check your connection.", "error");
     } finally {
       if (submitBtn) submitBtn.disabled = false;
-      if (submitText) submitText.textContent = "Authorize with Password";
+      if (submitText) submitText.textContent = "Sign in";
     }
   }
 
   async applyAuthenticatedSession(payload) {
+    const userId = payload.userId || payload.uid;
+    const userEmail = payload.userEmail || payload.email;
+    if (!userId || !userEmail) {
+      this.showFeedback("That session has no account details. Sign in again on the dashboard.", "error");
+      return;
+    }
+    let expiresAt = Number(payload.tokenExpiresAt || payload.expiresAt) || 0;
+    if (expiresAt && expiresAt < 1e12) expiresAt *= 1000; // Supabase sends seconds
     const authPayload = {
       isAuthenticated: true,
       token: payload.token || "",
       refreshToken: payload.refreshToken || "",
-      userId: payload.userId || payload.uid || "user-aeth",
-      userEmail: payload.userEmail || payload.email || "node@aetheronnode.com",
+      tokenExpiresAt: expiresAt,
+      userId,
+      userEmail,
       webMismatchEmail: null,
       referralCode:
         payload.referralCode ||
-        `AETH-${(payload.userId || payload.uid || "NODE").slice(0, 6).toUpperCase()}`,
+        `AETH-${String(userId).replace(/-/g, "").slice(0, 12).toUpperCase()}`,
       portalOrigin: payload.portalOrigin || this.getPortalOrigin(),
     };
 
@@ -496,7 +499,7 @@ class AetheronPopup {
           this.state.userEmail = null;
           this.state.isConnected = false;
           this.renderView();
-          this.showFeedback("Successfully disconnected and logged out.", "info");
+          this.showFeedback("Signed out. The node has stopped on this browser.", "info");
         }
       );
     });
@@ -506,8 +509,8 @@ class AetheronPopup {
     const box = document.getElementById("auth-feedback");
     if (!box) return;
     box.textContent = msg;
-    box.className = `auth-feedback ${type}`;
-    box.style.display = "block";
+    box.className = `notice ${type}`;
+    box.hidden = false;
   }
 
   connect() {
@@ -534,7 +537,6 @@ class AetheronPopup {
       const endpoint = `${this.getPortalOrigin()}/api/node/status?monthOffset=0`;
       const headers = {};
       if (this.state.token) headers["Authorization"] = `Bearer ${this.state.token}`;
-      if (this.state.userId) headers["x-node-user-id"] = this.state.userId;
       const res = await fetch(endpoint, { headers });
       if (res.ok) {
         const data = await res.json();
@@ -594,124 +596,145 @@ class AetheronPopup {
 
   copyReferralLink() {
     const refBtnText = document.getElementById("ref-btn-text");
-    const code = this.state.referralCode || "AETH-NODE";
+    const code = this.state.referralCode;
+    if (!code) return;
     const refUrl = `${this.getPortalOrigin()}/signup?ref=${code}`;
 
     navigator.clipboard.writeText(refUrl).catch(() => {});
 
     if (refBtnText) {
       const originalText = refBtnText.textContent;
-      refBtnText.textContent = "Copied to Clipboard!";
+      refBtnText.textContent = "Link copied";
       setTimeout(() => {
         refBtnText.textContent = originalText;
       }, 2000);
     }
   }
 
-  updateDisplay() {
-    const userEmailEl = document.getElementById("user-email");
-    const earningsEl = document.getElementById("earnings");
-    const dataProcessedEl = document.getElementById("data-processed");
-    const uptimeEl = document.getElementById("uptime");
-    const qualityPercentageEl = document.getElementById("quality-percentage");
-    const qualityProgressEl = document.getElementById("quality-progress");
-    const ipTypeLabel = document.getElementById("ip-type-label");
-    const connectionPill = document.getElementById("connection-pill");
-    const radarDot = document.getElementById("radar-dot");
-    const statusLabel = document.getElementById("status-label");
-    const ipDisplay = document.getElementById("ip-display");
-    const powerBtn = document.getElementById("power-btn");
-    const powerBtnText = document.getElementById("power-btn-text");
-    const earningRate = document.getElementById("earning-rate");
-    const envBadge = document.getElementById("env-badge");
+  // Calendar-month epoch in UTC, anchored to Nov 2026 = Epoch 1 (same formula as
+  // the dashboard and the database).
+  epochLabel(now = new Date()) {
+    const epoch = Math.max(1, (now.getUTCFullYear() - 2026) * 12 + now.getUTCMonth() - 10 + 1);
+    const month = now.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
+    return `Epoch ${epoch} · ${month}`;
+  }
 
-    if (userEmailEl) {
-      userEmailEl.textContent = this.state.userEmail || "Active Node";
+  // Uptime points per minute at this quality (matches record_node_heartbeat:
+  // 1.25 × quality factor with a 0.25 floor; the streak bonus is added server-side).
+  ratePerMin(quality) {
+    return 1.25 * Math.max(0.25, Math.min(1, (quality || 0) / 100));
+  }
+
+  renderMeter(el, quality) {
+    if (!el) return;
+    const segments = 24;
+    if (el.childElementCount !== segments) {
+      el.replaceChildren(...Array.from({ length: segments }, () => document.createElement("span")));
+    }
+    const lit = Math.round((Math.max(0, Math.min(100, quality)) / 100) * segments);
+    Array.from(el.children).forEach((seg, i) => seg.classList.toggle("on", i < lit));
+    el.classList.toggle("low", quality > 0 && quality < 50);
+    el.setAttribute("aria-valuenow", String(quality));
+  }
+
+  updateDisplay() {
+    const $ = (id) => document.getElementById(id);
+    const connected = Boolean(this.state.isConnected);
+    const quality = Math.round(this.state.networkQuality || 0);
+
+    const emailEl = $("user-email");
+    if (emailEl) {
+      emailEl.textContent = this.state.userEmail || "";
+      emailEl.title = this.state.userEmail || "";
     }
 
-    // Non-intrusive notice when the web dashboard is signed into a different
-    // account. The extension keeps earning for ITS account regardless.
-    const mismatch = document.getElementById("web-mismatch-notice");
-    const mismatchText = document.getElementById("web-mismatch-text");
+    // The web dashboard may be signed in to another account; the extension keeps
+    // earning for its own account until the user switches.
+    const mismatch = $("web-mismatch-notice");
+    const mismatchText = $("web-mismatch-text");
     if (mismatch && mismatchText) {
-      if (this.state.webMismatchEmail && this.state.webMismatchEmail !== this.state.userEmail) {
-        mismatchText.textContent =
-          `Web dashboard is signed into ${this.state.webMismatchEmail} — extension remains linked to ${this.state.userEmail}.`;
-        mismatch.style.display = "block";
+      const other = this.state.webMismatchEmail;
+      if (other && other !== this.state.userEmail) {
+        mismatchText.textContent = `The dashboard is signed in as ${other}. This node keeps earning for ${this.state.userEmail}.`;
+        mismatch.hidden = false;
       } else {
-        mismatch.style.display = "none";
+        mismatch.hidden = true;
       }
     }
 
+    const epochEl = $("epoch-label");
+    if (epochEl) epochEl.textContent = this.epochLabel();
+
+    const envBadge = $("env-badge");
     if (envBadge) {
-      const isLocal = (this.state.portalOrigin || "").includes("localhost");
-      envBadge.textContent = isLocal ? "Aetheron Devnet (Local)" : "Aetheron Mainnet v2.2.0";
+      let version = "";
+      try {
+        version = chrome.runtime.getManifest().version;
+      } catch (e) {
+        version = typeof AETHERON_CONFIG !== "undefined" ? AETHERON_CONFIG.VERSION : "";
+      }
+      const isLocal = /localhost|127\.0\.0\.1/.test(this.state.portalOrigin || "");
+      envBadge.textContent = `v${version}${isLocal ? " · local" : ""}`;
     }
 
+    const earningsEl = $("earnings");
     if (earningsEl) {
-      // Authoritative base from storage (totalPoints preferred, epochEarnings fallback).
+      // Server total from storage, interpolated between heartbeats so the figure
+      // moves while connected. Capped so it never runs far ahead of the server.
       const baseTotal = this.state.totalPoints ?? this.state.epochEarnings ?? 0;
-      // Reset the interpolation origin whenever the server pushes a new total or a
-      // new lastSyncAt (from background.js via chrome.storage).
       if (this._lastEarnings !== baseTotal || this._baseSyncAt !== this.state.lastSyncAt) {
         this._lastEarnings = baseTotal;
         this._baseSyncAt = this.state.lastSyncAt;
         this._baseAt = Date.now();
       }
-      const ratePerSec = (1.25 / 60) * ((this.state.networkQuality || 0) / 100);
-      const elapsedSec = this._baseAt ? Math.min(35, Math.max(0, (Date.now() - this._baseAt) / 1000)) : 0;
-      const interpolated =
-        baseTotal + (this.state.isConnected ? ratePerSec * elapsedSec : 0);
-      earningsEl.textContent = interpolated.toFixed(2);
-      earningsEl.title = `${(this.state.todayPoints || 0).toFixed(2)} earned today`;
+      const elapsedSec = this._baseAt ? Math.min(60, Math.max(0, (Date.now() - this._baseAt) / 1000)) : 0;
+      const shown = baseTotal + (connected ? (this.ratePerMin(quality) / 60) * elapsedSec : 0);
+      earningsEl.textContent = shown.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
     }
 
-    if (dataProcessedEl) {
-      dataProcessedEl.textContent = `${(this.state.dataProcessedMB || 0).toFixed(1)} MB`;
+    const todayEl = $("today-points");
+    if (todayEl) {
+      const today = this.state.todayPoints || 0;
+      todayEl.textContent = `+${today.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} today`;
     }
 
-    if (uptimeEl) {
-      uptimeEl.textContent = this.formatTime(this.state.uptimeSeconds || 0);
+    const rateEl = $("earning-rate");
+    if (rateEl) {
+      rateEl.textContent = connected ? `+${this.ratePerMin(quality).toFixed(2)} per min` : "paused";
+      rateEl.classList.toggle("paused", !connected);
     }
 
-    const quality = this.state.networkQuality || 0;
-    if (qualityPercentageEl) qualityPercentageEl.textContent = `${quality}%`;
-    if (qualityProgressEl) qualityProgressEl.style.width = `${quality}%`;
+    const led = $("radar-dot");
+    if (led) led.className = connected ? "led on" : "led";
+    const statusLabel = $("status-label");
+    if (statusLabel) statusLabel.textContent = connected ? "Connected" : "Paused";
 
+    const qualityEl = $("quality-percentage");
+    if (qualityEl) qualityEl.textContent = `${quality}%`;
+    this.renderMeter($("quality-meter"), quality);
+
+    const ipTypeLabel = $("ip-type-label");
     if (ipTypeLabel) {
-      ipTypeLabel.textContent =
-        this.state.ipType === "residential"
-          ? "Residential IP"
-          : this.state.ipType === "datacenter"
-          ? "Datacenter IP"
-          : this.state.ipType === "vpn"
-          ? "VPN/Proxy IP"
-          : "Detecting...";
+      const types = { residential: "Residential", datacenter: "Datacenter", vpn: "VPN or proxy" };
+      ipTypeLabel.textContent = types[this.state.ipType] || "Checking";
     }
 
-    if (ipDisplay) {
-      ipDisplay.textContent = this.state.ipAddress || "Detecting...";
-    }
+    const dataEl = $("data-processed");
+    if (dataEl) dataEl.textContent = `${(this.state.dataProcessedMB || 0).toFixed(1)} MB`;
 
-    if (this.state.isConnected) {
-      if (connectionPill) connectionPill.className = "connection-pill";
-      if (radarDot) radarDot.className = "radar-dot pulse";
-      if (statusLabel) statusLabel.textContent = "Node Connected";
-      if (powerBtn) {
-        powerBtn.className = "btn-main disconnect";
-        if (powerBtnText) powerBtnText.textContent = "Disconnect Node";
-      }
-      if (earningRate) earningRate.textContent = "+1.25/m";
-    } else {
-      if (connectionPill) connectionPill.className = "connection-pill disconnected";
-      if (radarDot) radarDot.className = "radar-dot disconnected";
-      if (statusLabel) statusLabel.textContent = "Node Disconnected";
-      if (powerBtn) {
-        powerBtn.className = "btn-main connect";
-        if (powerBtnText) powerBtnText.textContent = "Connect Aetheron Node";
-      }
-      if (earningRate) earningRate.textContent = "0.00/m";
-    }
+    const uptimeEl = $("uptime");
+    if (uptimeEl) uptimeEl.textContent = this.formatTime(Math.floor(this.state.uptimeSeconds || 0));
+
+    const ipEl = $("ip-display");
+    if (ipEl) ipEl.textContent = this.state.ipAddress || "Checking";
+
+    const powerBtn = $("power-btn");
+    const powerText = $("power-btn-text");
+    if (powerBtn) powerBtn.className = connected ? "btn lg block" : "btn primary lg block";
+    if (powerText) powerText.textContent = connected ? "Pause node" : "Start node";
   }
 }
 

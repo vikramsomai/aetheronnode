@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/privacy", "/login", "/signup"],
+        allow: ["/", "/privacy", "/terms", "/login", "/signup"],
         disallow: ["/api/", "/dashboard/", "/auth/"],
       },
       {
@@ -21,7 +21,7 @@ export default function robots(): MetadataRoute.Robots {
           "Applebot-Extended",
           "cohere-ai",
         ],
-        allow: ["/", "/privacy", "/llms.txt", "/llms-full.txt"],
+        allow: ["/", "/privacy", "/terms", "/llms.txt", "/llms-full.txt"],
         disallow: ["/api/", "/dashboard/", "/auth/"],
       },
     ],

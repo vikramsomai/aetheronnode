@@ -738,6 +738,7 @@ export default function LandingPage() {
             <Link href={dashboardHref()} className="hover:text-white transition-colors">Dashboard</Link>
             <Link href={dashboardHref("rewards")} className="hover:text-white transition-colors">Referrals</Link>
             <Link href="/privacy" className="hover:text-white transition-colors">Privacy</Link>
+            <Link href="/terms" className="hover:text-white transition-colors">Terms</Link>
             <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">Chrome Web Store</a>
             <Link href={authHref("login")} className="hover:text-white transition-colors">Log in</Link>
             <Link href={authHref("signup")} className="text-[#26c764] hover:underline">Launch node</Link>

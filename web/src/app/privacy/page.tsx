@@ -129,13 +129,7 @@ export default function PrivacyPolicyPage() {
             <div className="p-4 rounded-xl bg-[#0c120f] border border-white/5 space-y-1">
               <span className="text-xs font-mono font-bold text-[#26c764]">&apos;alarms&apos; Permission:</span>
               <p className="text-xs text-[#849389] leading-relaxed">
-                Used as the Manifest V3 keepalive to trigger periodic background telemetry heartbeats (about every 30 seconds) that sync your points balance with the server while the node is actively connected.
-              </p>
-            </div>
-            <div className="p-4 rounded-xl bg-[#0c120f] border border-white/5 space-y-1">
-              <span className="text-xs font-mono font-bold text-[#26c764]">&apos;tabs&apos; Permission:</span>
-              <p className="text-xs text-[#849389] leading-relaxed">
-                Used strictly to enable 1-Click authentication synchronization between open Aetheron Web Dashboard tabs and the extension popup, preventing users from having to re-enter passwords.
+                Used as the Manifest V3 keepalive to trigger periodic background telemetry heartbeats (every 60 seconds with jitter) that sync your uptime and latency metrics with the server while the node is actively connected.
               </p>
             </div>
             <div className="p-4 rounded-xl bg-[#0c120f] border border-white/5 space-y-1">
@@ -165,12 +159,16 @@ export default function PrivacyPolicyPage() {
 
         {/* Section 5: Points Disclaimer */}
         <section className="space-y-3">
-          <h2 className="text-lg font-bold text-white">5. Aether Points Disclaimer</h2>
+          <h2 className="text-lg font-bold text-white">5. Epoch 1, Aether Points &amp; Pioneer Boost Disclosure</h2>
           <p className="text-sm text-[#849389] leading-relaxed">
-            Aether Points are Epoch 1 testnet/loyalty points awarded for measured node uptime and
-            public-endpoint latency benchmarking. They are provided for testing and engagement only,
-            carry no guaranteed cash or token value, and do not represent any investment, security,
-            or promise of future compensation.
+            <strong className="text-white">EPOCH 1:</strong> Aether Points are Epoch 1 testnet/loyalty points with no guaranteed cash value.
+            Early participants earn a <strong className="text-[#26c764]">2.0x Pioneer Boost</strong> during the genesis period.
+          </p>
+          <p className="text-sm text-[#849389] leading-relaxed">
+            Points are awarded for measured node uptime and public-endpoint latency benchmarking for testing and
+            loyalty engagement only, carry no guaranteed cash or token value, and do not represent any investment,
+            security, or promise of future compensation. Full rules are governed by our{" "}
+            <Link href="/terms" className="text-[#26c764] hover:underline">Terms &amp; Conditions</Link>.
           </p>
         </section>
 
@@ -192,6 +190,7 @@ export default function PrivacyPolicyPage() {
           <p>© 2026 Aetheron Protocol Foundation. All rights reserved.</p>
           <div className="flex items-center gap-6">
             <Link href="/privacy" className="hover:text-white transition-colors underline">Privacy Policy</Link>
+            <Link href="/terms" className="hover:text-white transition-colors">Terms &amp; Conditions</Link>
             <Link href={dashboardHref()} className="hover:text-white transition-colors">Web Portal</Link>
           </div>
         </div>

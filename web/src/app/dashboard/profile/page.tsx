@@ -119,6 +119,10 @@ export default function ProfilePage() {
       userEmail: user.email,
       referralCode,
       token: session?.access_token || "",
+      // The refresh token lets the extension renew the 1-hour access token, so the
+      // node keeps running instead of stopping after an hour.
+      refreshToken: session?.refresh_token || "",
+      expiresAt: session?.expires_at || 0,
     };
     return `AETHKEY:${btoa(JSON.stringify(payload))}`;
   };
@@ -138,6 +142,10 @@ export default function ProfilePage() {
       userEmail: user.email,
       referralCode,
       token: session?.access_token || "",
+      // The refresh token lets the extension renew the 1-hour access token, so the
+      // node keeps running instead of stopping after an hour.
+      refreshToken: session?.refresh_token || "",
+      expiresAt: session?.expires_at || 0,
     };
 
     localStorage.setItem("aetheron_auth_user", JSON.stringify(payload));

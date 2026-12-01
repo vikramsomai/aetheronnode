@@ -9,20 +9,54 @@ const path = require("path");
 const { execSync } = require("child_process");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
-const EXT_DIR = path.join(ROOT_DIR, "extension");
+const SRC_DIR = path.join(ROOT_DIR, "extension");
 const DIST_DIR = path.join(ROOT_DIR, "extension-dist");
+// Production files are staged here; every audit and the zip use the staged copy.
+const EXT_DIR = path.join(DIST_DIR, ".stage");
 
 console.log("=================================================");
 console.log(" 🚀 Aetheron Extension Production Build & Audit  ");
 console.log("=================================================\n");
 
-// 1. Audit Manifest
-const manifestPath = path.join(EXT_DIR, "manifest.json");
-if (!fs.existsSync(manifestPath)) {
+// 0. Stage a production copy. The source manifest keeps localhost entries so the
+//    extension can be loaded unpacked against a local dashboard; the store build
+//    must not carry them, so they are stripped here.
+if (!fs.existsSync(path.join(SRC_DIR, "manifest.json"))) {
   console.error("❌ Fatal: manifest.json not found in extension directory!");
   process.exit(1);
 }
+fs.rmSync(EXT_DIR, { recursive: true, force: true });
+fs.mkdirSync(DIST_DIR, { recursive: true });
+// Store-listing images, docs and dotfiles are uploaded to the Web Store separately;
+// they must not ship inside the extension package.
+const EXCLUDE = new Set(["store-assets"]);
+fs.cpSync(SRC_DIR, EXT_DIR, {
+  recursive: true,
+  filter: (src) => {
+    const name = path.basename(src);
+    if (src === SRC_DIR) return true;
+    return !EXCLUDE.has(name) && !name.startsWith(".") && !name.endsWith(".md");
+  },
+});
+const isDevHost = (pattern) => /localhost|127\.0\.0\.1/i.test(pattern);
+{
+  const stagedManifestPath = path.join(EXT_DIR, "manifest.json");
+  const m = JSON.parse(fs.readFileSync(stagedManifestPath, "utf-8"));
+  const before = JSON.stringify(m);
+  m.host_permissions = (m.host_permissions || []).filter((p) => !isDevHost(p));
+  for (const cs of m.content_scripts || []) {
+    cs.matches = (cs.matches || []).filter((p) => !isDevHost(p));
+  }
+  fs.writeFileSync(stagedManifestPath, JSON.stringify(m, null, 2) + "\n");
+  console.log(
+    before === JSON.stringify(m)
+      ? "[0/5] Staged production copy (no dev hosts to strip)"
+      : "[0/5] Staged production copy (localhost / 127.0.0.1 removed from manifest)"
+  );
+}
 
+// 1. Audit Manifest
+const manifestPath = path.join(EXT_DIR, "manifest.json");
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
 console.log(`[1/5] Auditing Manifest V3...`);
 console.log(`  - Name: ${manifest.name}`);
@@ -259,6 +293,18 @@ try {
   console.error("❌ Failed to verify ZIP contents:", e.message);
   process.exit(1);
 }
+
+// 6. Publish the same package where the website's download button serves it,
+//    plus the unpacked copy under web/public/extension.
+const WEB_PUBLIC = path.join(ROOT_DIR, "web", "public");
+if (fs.existsSync(WEB_PUBLIC)) {
+  fs.copyFileSync(zipFilePath, path.join(WEB_PUBLIC, "aetheron-node-extension.zip"));
+  const unpacked = path.join(WEB_PUBLIC, "extension");
+  fs.rmSync(unpacked, { recursive: true, force: true });
+  fs.cpSync(EXT_DIR, unpacked, { recursive: true });
+  console.log("  ✓ Published to web/public/aetheron-node-extension.zip and web/public/extension/");
+}
+fs.rmSync(EXT_DIR, { recursive: true, force: true });
 
 console.log(`\n🎉 Production Build Complete!`);
 console.log(`-------------------------------------------------`);

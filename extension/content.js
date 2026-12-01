@@ -1,7 +1,6 @@
 // Content script bridging Aetheron Web Dashboard and Chrome Extension
 // Supports Production, Staging, Localhost, Google OAuth, and Dynamic Origins
 
-console.log("⚡ Aetheron Content Script loaded on", window.location.href);
 
 // Helper to extract active session from page localStorage (including Supabase OAuth sessions)
 function extractActivePageSession() {
@@ -126,7 +125,6 @@ window.addEventListener("message", (event) => {
   ) {
     lastSyncedPayloadStr = null;
     // Intentionally do NOT send a logout message to the extension.
-    console.debug("⚡ Web dashboard session ended; Aetheron extension node remains active.");
   }
 });
 

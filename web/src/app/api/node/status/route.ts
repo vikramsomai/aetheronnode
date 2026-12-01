@@ -244,6 +244,9 @@ export async function GET(req: Request) {
     liveDay.totalPoints = Math.round((effectivePoints + (liveDay.referralPoints || 0)) * 10) / 10;
   }
 
+  // Today's uptime in seconds (same column the claim_daily_bonus RPC checks).
+  let todayUptimeSeconds = 0;
+
   // Monthly Epoch Statistics generator supporting previous month (Oct), current month (Nov), and next month (Dec)
   const monthData = generateMonthEpochData(monthOffset, state);
 
@@ -257,7 +260,7 @@ export async function GET(req: Request) {
     const { data: dayRows } = await client
       .from("daily_epoch_stats")
       .select(
-        "day_number, uptime_hours, data_mb, uptime_points, bandwidth_points, referral_points, total_points, is_live"
+        "day_number, uptime_seconds, uptime_hours, data_mb, uptime_points, bandwidth_points, referral_points, total_points"
       )
       .eq("user_id", userId)
       .eq("epoch", epochForMonth);
@@ -267,6 +270,7 @@ export async function GET(req: Request) {
       monthData.dailyStats = monthData.dailyStats.map((d) => {
         const r = byDay.get(d.dayNumber);
         if (!r) return d;
+        if (d.isLive) todayUptimeSeconds = Number(r.uptime_seconds) || 0;
         return {
           ...d,
           uptimeHours: Number(r.uptime_hours) || 0,
@@ -275,7 +279,9 @@ export async function GET(req: Request) {
           bandwidthPoints: Number(r.bandwidth_points) || 0,
           referralPoints: Number(r.referral_points) || 0,
           totalPoints: Number(r.total_points) || 0,
-          isLive: Boolean(r.is_live) || d.isLive,
+          // "Live" = today's UTC date (computed in generateMonthEpochData), never
+          // the stored flag, so exactly one day is ever treated as today.
+          isLive: d.isLive,
           isUpcoming: false,
         };
       });
@@ -302,11 +308,27 @@ export async function GET(req: Request) {
     // keep the zero-filled series if the DB read fails
   }
 
+  // "Today" always means the current UTC day, whichever month is being viewed.
   const todayStat = monthData.dailyStats.find((d) => d.isLive);
-  const todayPoints = todayStat?.totalPoints ?? 0;
-  const todayUptimeMinutes = todayStat
-    ? Math.round(todayStat.uptimeHours * 60)
-    : Math.round((node.uptimeSeconds || 0) / 60);
+  let todayPoints = todayStat?.totalPoints ?? 0;
+  if (monthOffset !== 0) {
+    try {
+      const now = getEpochInfo();
+      const { data: todayRow } = await userScopedClient(token)
+        .from("daily_epoch_stats")
+        .select("uptime_seconds, total_points")
+        .eq("user_id", userId)
+        .eq("epoch", now.epochNumber)
+        .eq("day_number", now.currentDayOfEpoch)
+        .maybeSingle();
+      todayPoints = Number(todayRow?.total_points) || 0;
+      todayUptimeSeconds = Number(todayRow?.uptime_seconds) || 0;
+    } catch {
+      // keep zeros
+    }
+  }
+  // Floor so the claim button never says 30 min while the database sees 29.x.
+  const todayUptimeMinutes = Math.floor(todayUptimeSeconds / 60);
 
   const todayUtc = new Date().toISOString().split("T")[0];
   const alreadyClaimedToday = lastDailyClaimDate === todayUtc;
