@@ -26,6 +26,7 @@ export default function AuthSync() {
         const payload = {
           token,
           refreshToken,
+          expiresAt: session.expires_at ?? 0,
           email: user.email,
           uid: user.id,
           referralCode: `AETH-${user.id.slice(0, 6).toUpperCase()}`,

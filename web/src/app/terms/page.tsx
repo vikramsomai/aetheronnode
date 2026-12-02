@@ -205,6 +205,7 @@ export default function TermsAndConditionsPage() {
           <div className="flex items-center gap-6">
             <Link href="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link>
             <Link href="/terms" className="hover:text-white transition-colors underline">Terms &amp; Conditions</Link>
+            <a href="https://x.com/aetheronnode" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">X (@aetheronnode)</a>
             <Link href={dashboardHref()} className="hover:text-white transition-colors">Web Portal</Link>
           </div>
         </div>

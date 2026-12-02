@@ -48,6 +48,8 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
+    site: "@aetheronnode",
+    creator: "@aetheronnode",
     title: "Aetheron Node — Epoch 1 Web Reliability Protocol",
     description:
       "Connect a node, benchmark public-endpoint latency, and earn Epoch 1 rewards. No proxy routing, no browsing data accessed.",

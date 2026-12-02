@@ -10,6 +10,10 @@ class AetheronPopup {
       referralCode: null,
       portalOrigin: "https://app.aetheronnode.com",
       isConnected: false,
+      isOnline: typeof navigator === "undefined" || navigator.onLine,
+      sessionExpired: false,
+      manuallyLoggedOut: false,
+      ratePerMin: 0,
       totalPoints: 0,
       epochEarnings: 0,
       todayPoints: 0,
@@ -47,12 +51,43 @@ class AetheronPopup {
     this.setupEventListeners();
     this.renderView();
 
-    // If currently unauthenticated, attempt a silent auto-sync from any open dashboard tab
+    // If currently unauthenticated, attempt a silent auto-sync ONLY when the
+    // user has not explicitly signed out of the extension.
     if (!this.state.isAuthenticated) {
-      this.attemptAutoSyncFromTabs(true);
+      if (!this.state.manuallyLoggedOut) {
+        this.attemptAutoSyncFromTabs(true);
+      }
     } else {
       this.syncStatusWithServer();
+      // If connected and last background heartbeat was >40s ago, trigger one now
+      // so the server saves any elapsed time while the dashboard is logged out.
+      if (
+        this.state.isConnected &&
+        (typeof navigator === "undefined" || navigator.onLine) &&
+        (!this.state.lastSyncAt || Date.now() - this.state.lastSyncAt > 40000)
+      ) {
+        chrome.runtime.sendMessage({ action: "heartbeat_now" }, () => {
+          if (chrome.runtime.lastError) {}
+        });
+      }
     }
+
+    window.addEventListener("offline", () => {
+      this.state.isOnline = false;
+      this.updateDisplay();
+    });
+    window.addEventListener("online", () => {
+      this.state.isOnline = true;
+      this.updateDisplay();
+      if (this.state.isAuthenticated) {
+        this.syncStatusWithServer(true);
+        if (this.state.isConnected) {
+          chrome.runtime.sendMessage({ action: "heartbeat_now" }, () => {
+            if (chrome.runtime.lastError) {}
+          });
+        }
+      }
+    });
 
     // Poll storage for updates while popup is open
     setInterval(() => {
@@ -84,7 +119,7 @@ class AetheronPopup {
     if (data.totalPoints === undefined && data.epochEarnings !== undefined) {
       this.state.totalPoints = data.epochEarnings;
     }
-    if (sameUser) {
+    if (sameUser && this.state.isAuthenticated) {
       this.state.totalPoints = Math.max(prev.totalPoints || 0, this.state.totalPoints || 0);
       if (prev.todayDate === this.state.todayDate) {
         this.state.todayPoints = Math.max(prev.todayPoints || 0, this.state.todayPoints || 0);
@@ -484,25 +519,21 @@ class AetheronPopup {
 
   handleSignOut() {
     chrome.runtime.sendMessage({ action: "logout" }, () => {
-      chrome.storage.local.set(
-        {
-          isAuthenticated: false,
-          token: null,
-          userId: null,
-          userEmail: null,
-          referralCode: null,
-          isConnected: false,
-        },
-        () => {
-          this.state.isAuthenticated = false;
-          this.state.token = null;
-          this.state.userId = null;
-          this.state.userEmail = null;
-          this.state.isConnected = false;
-          this.renderView();
-          this.showFeedback("Signed out. The node has stopped on this browser.", "info");
-        }
-      );
+      this.state.isAuthenticated = false;
+      this.state.manuallyLoggedOut = true;
+      this.state.token = null;
+      this.state.refreshToken = null;
+      this.state.userId = null;
+      this.state.userEmail = null;
+      this.state.referralCode = null;
+      this.state.isConnected = false;
+      this.state.totalPoints = 0;
+      this.state.epochEarnings = 0;
+      this.state.todayPoints = 0;
+      this.state.uptimeSeconds = 0;
+      this.state.dataProcessedMB = 0;
+      this.renderView();
+      this.showFeedback("Signed out. The node has stopped on this browser.", "info");
     });
   }
 
@@ -526,8 +557,13 @@ class AetheronPopup {
     });
   }
 
-  async syncStatusWithServer(force = false) {
+  async syncStatusWithServer(force = false, _retried = false) {
     if (!this.state.isAuthenticated || !this.state.userId) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      this.state.isOnline = false;
+      this.updateDisplay();
+      return;
+    }
     const now = Date.now();
     // 15-second throttle to avoid slamming the status endpoint on repeated popup clicks
     if (!force && this._lastStatusFetchAt && now - this._lastStatusFetchAt < 15000) {
@@ -539,8 +575,25 @@ class AetheronPopup {
       const headers = {};
       if (this.state.token) headers["Authorization"] = `Bearer ${this.state.token}`;
       const res = await fetch(endpoint, { headers });
+      if (res.status === 401 && !_retried) {
+        const refreshed = await new Promise((resolve) =>
+          chrome.runtime.sendMessage({ action: "refresh_token" }, (r) => resolve(r || null))
+        );
+        if (refreshed?.ok && refreshed.token) {
+          this.state.token = refreshed.token;
+          this.state.sessionExpired = false;
+          return this.syncStatusWithServer(true, true);
+        }
+        if (refreshed?.sessionExpired) {
+          this.state.sessionExpired = true;
+          this.state.isConnected = false;
+          this.updateDisplay();
+        }
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
+        this.state.isOnline = true;
         if (data.node) {
           // Authoritative server totals (status reads Postgres). Keep the higher value
           // for the same user so a stale/out-of-order read can never lower the display.
@@ -558,6 +611,8 @@ class AetheronPopup {
                 ? Math.max(this.state.todayPoints || 0, data.todayPoints ?? 0)
                 : data.todayPoints ?? 0,
             todayDate: todayUtc,
+            ratePerMin: data.miningRates?.currentMiningRatePerMin ?? this.state.ratePerMin ?? 0,
+            isOnline: true,
             // data.node is whichever device pinged last; only adopt its per-device
             // counters when it is THIS device.
             ...(data.node.nodeId && data.node.nodeId === (this.state.nodeId || this.state.deviceId)
@@ -569,7 +624,6 @@ class AetheronPopup {
                   ipType: data.node.ipType ?? this.state.ipType,
                 }
               : {}),
-            lastSyncAt: Date.now(),
           };
           chrome.storage.local.set(updates);
           this.state = { ...this.state, ...updates };
@@ -577,7 +631,10 @@ class AetheronPopup {
         }
       }
     } catch (e) {
-      // ignore network errors
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        this.state.isOnline = false;
+        this.updateDisplay();
+      }
     }
   }
 
@@ -644,7 +701,15 @@ class AetheronPopup {
   updateDisplay() {
     const $ = (id) => document.getElementById(id);
     const connected = Boolean(this.state.isConnected);
+    const online = this.state.isOnline !== false && (typeof navigator === "undefined" || navigator.onLine);
+    const sessionExpired = Boolean(this.state.sessionExpired);
     const quality = Math.round(this.state.networkQuality || 0);
+    const activeRate =
+      this.state.ratePerMin && this.state.ratePerMin > 0
+        ? this.state.ratePerMin
+        : this.ratePerMin(quality);
+    const freshSync = Boolean(this.state.lastSyncAt && Date.now() - this.state.lastSyncAt < 95000);
+    const activelyEarning = connected && online && freshSync && !sessionExpired;
 
     const emailEl = $("user-email");
     if (emailEl) {
@@ -683,16 +748,15 @@ class AetheronPopup {
 
     const earningsEl = $("earnings");
     if (earningsEl) {
-      // Server total from storage, interpolated between heartbeats so the figure
-      // moves while connected. Capped so it never runs far ahead of the server.
+      // Server total from storage, interpolated smoothly from the last verified
+      // heartbeat timestamp (lastSyncAt). Never fakes upward motion if offline,
+      // expired, or no recent heartbeat succeeded.
       const baseTotal = this.state.totalPoints ?? this.state.epochEarnings ?? 0;
-      if (this._lastEarnings !== baseTotal || this._baseSyncAt !== this.state.lastSyncAt) {
-        this._lastEarnings = baseTotal;
-        this._baseSyncAt = this.state.lastSyncAt;
-        this._baseAt = Date.now();
-      }
-      const elapsedSec = this._baseAt ? Math.min(60, Math.max(0, (Date.now() - this._baseAt) / 1000)) : 0;
-      const shown = baseTotal + (connected ? (this.ratePerMin(quality) / 60) * elapsedSec : 0);
+      const elapsedSec =
+        activelyEarning && this.state.lastSyncAt
+          ? Math.min(60, Math.max(0, (Date.now() - this.state.lastSyncAt) / 1000))
+          : 0;
+      const shown = baseTotal + (activeRate / 60) * elapsedSec;
       earningsEl.textContent = shown.toLocaleString("en-US", {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
@@ -707,14 +771,30 @@ class AetheronPopup {
 
     const rateEl = $("earning-rate");
     if (rateEl) {
-      rateEl.textContent = connected ? `+${this.ratePerMin(quality).toFixed(2)} per min` : "paused";
-      rateEl.classList.toggle("paused", !connected);
+      if (sessionExpired) {
+        rateEl.textContent = "sign in required";
+      } else if (connected && !online) {
+        rateEl.textContent = "offline";
+      } else if (connected) {
+        rateEl.textContent = `+${activeRate.toFixed(2)} per min`;
+      } else {
+        rateEl.textContent = "paused";
+      }
+      rateEl.classList.toggle("paused", !connected || !online || sessionExpired);
     }
 
     const led = $("radar-dot");
-    if (led) led.className = connected ? "led on" : "led";
+    if (led) led.className = connected && online && !sessionExpired ? "led on" : "led";
     const statusLabel = $("status-label");
-    if (statusLabel) statusLabel.textContent = connected ? "Connected" : "Paused";
+    if (statusLabel) {
+      if (sessionExpired) {
+        statusLabel.textContent = "Session expired";
+      } else if (connected && !online) {
+        statusLabel.textContent = "Offline · waiting for internet";
+      } else {
+        statusLabel.textContent = connected ? "Connected" : "Paused";
+      }
+    }
 
     const qualityEl = $("quality-percentage");
     if (qualityEl) qualityEl.textContent = `${quality}%`;

@@ -19,12 +19,15 @@ function cn(...inputs: ClassValue[]) {
 function EpochCountdown() {
   const [label, setLabel] = useState<string>("Calculating...");
   const [epochInfo, setEpochInfo] = useState(() => getEpochInfo());
+  const [isPioneerActive, setIsPioneerActive] = useState(false);
 
   useEffect(() => {
     const tick = () => {
+      const now = Date.now();
       const info = getEpochInfo();
       setEpochInfo(info);
       setLabel(formatEpochCountdown(info.secondsRemainingInEpoch));
+      setIsPioneerActive(now < Date.UTC(2027, 0, 1));
     };
     tick();
     const id = setInterval(tick, 1000);
@@ -47,7 +50,7 @@ function EpochCountdown() {
         )}
         <span className="font-mono text-[#f2f7f4] tabular-nums">{label}</span>
       </span>
-      {Date.now() < Date.UTC(2027, 0, 1) && (
+      {isPioneerActive && (
         <span className="text-[11px] font-medium text-[#26c764]">Pioneer Boost: 2x uptime for the first 10,000 accounts until 31 Dec</span>
       )}
     </div>
@@ -275,6 +278,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             Aether Points are testnet/loyalty points with no guaranteed cash value.
           </span>
           <div className="flex items-center gap-4 shrink-0">
+            <a
+              href="https://x.com/aetheronnode"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#83948a] hover:text-[#f2f7f4] transition-colors"
+            >
+              X (@aetheronnode)
+            </a>
             <Link href="/privacy" className="text-[#26c764] hover:underline">
               Privacy Policy
             </Link>

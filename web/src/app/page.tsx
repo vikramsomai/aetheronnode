@@ -190,6 +190,18 @@ export default function LandingPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <a
+              href="https://x.com/aetheronnode"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Aetheron Protocol on X"
+              className="p-2 rounded-lg text-[#83948a] hover:text-[#f2f7f4] hover:bg-white/[0.04] transition-colors"
+              title="Follow @aetheronnode on X"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+              </svg>
+            </a>
             <Link href={authHref("login")} className="text-sm px-3 py-2 rounded-lg text-[#83948a] hover:text-[#f2f7f4] transition-colors">
               Log in
             </Link>
@@ -739,6 +751,7 @@ export default function LandingPage() {
             <Link href={dashboardHref("rewards")} className="hover:text-white transition-colors">Referrals</Link>
             <Link href="/privacy" className="hover:text-white transition-colors">Privacy</Link>
             <Link href="/terms" className="hover:text-white transition-colors">Terms</Link>
+            <a href="https://x.com/aetheronnode" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">X (@aetheronnode)</a>
             <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">Chrome Web Store</a>
             <Link href={authHref("login")} className="hover:text-white transition-colors">Log in</Link>
             <Link href={authHref("signup")} className="text-[#26c764] hover:underline">Launch node</Link>

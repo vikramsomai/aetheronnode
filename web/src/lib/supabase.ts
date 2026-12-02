@@ -309,11 +309,15 @@ export async function signInWithGoogle() {
 export async function signOut() {
   try {
     // Scope 'local' clears only the current browser tab session without
-    // revoking the refresh token for independent extension background nodes.
-    const { error } = await supabase.auth.signOut({ scope: "local" });
-    if (error) throw error;
+    // revoking the refresh token on Supabase, keeping independent extension
+    // background nodes running. Never fall back to global signOut here.
+    await supabase.auth.signOut({ scope: "local" });
   } catch {
-    await supabase.auth.signOut();
+    // Best-effort local cache cleanup
+  }
+  if (typeof window !== "undefined") {
+    localStorage.removeItem("aetheron_auth_user");
+    localStorage.removeItem("grass_auth_user");
   }
 }
 

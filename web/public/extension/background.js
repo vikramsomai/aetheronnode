@@ -61,6 +61,9 @@ const defaultState = {
   referralCode: null,
   portalOrigin: "https://app.aetheronnode.com",
   isConnected: false,
+  isOnline: true,
+  sessionExpired: false,
+  manuallyLoggedOut: false,
   deviceId: generateDeviceId(),
   deviceName: "Chrome Node",
   nodeId: null,
@@ -117,9 +120,49 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 // Resume heartbeats when the browser (and service worker) starts.
 chrome.runtime.onStartup.addListener(() => {
   chrome.storage.local.get(null, (state) => {
-    if (state.isAuthenticated && state.isConnected) ensureHeartbeatAlarm();
+    if (state.isAuthenticated && state.isConnected) {
+      ensureHeartbeatAlarm();
+      runHeartbeat();
+    }
   });
 });
+
+// React immediately to browser offline/online connectivity changes so the node
+// stops counting when internet drops and resumes automatically on reconnect.
+if (typeof self !== "undefined" && self.addEventListener) {
+  self.addEventListener("offline", () => {
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    chrome.storage.local.set({ isOnline: false });
+  });
+  self.addEventListener("online", () => {
+    chrome.storage.local.set({ isOnline: true }, () => {
+      chrome.storage.local.get(null, (state) => {
+        if (state.isAuthenticated && state.isConnected) {
+          backoffStep = 0;
+          ensureHeartbeatAlarm();
+          runHeartbeat();
+        }
+      });
+    });
+  });
+}
+
+function decodeJwtExpMs(token) {
+  try {
+    if (!token || typeof token !== "string") return 0;
+    const parts = token.split(".");
+    if (parts.length < 2) return 0;
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    return typeof payload.exp === "number" ? payload.exp * 1000 : 0;
+  } catch (e) {
+    return 0;
+  }
+}
 
 // Resolve the dynamic telemetry endpoint URL
 // The saved portal origin is only used if it is still allowed (a dev
@@ -135,13 +178,15 @@ function getTelemetryEndpoint(state) {
 
 // Refresh the Supabase access token when it is expired/near expiry.
 // Returns the (possibly updated) state via callback.
+let refreshInFlight = null;
+
 function refreshSessionIfNeeded(state, done) {
   const now = Date.now();
-  const exp = state.tokenExpiresAt || 0;
+  const exp = state.tokenExpiresAt || decodeJwtExpMs(state.token);
   const needsRefresh =
-    state.refreshToken && (!state.token || now >= exp - TOKEN_REFRESH_SKEW_MS);
+    state.refreshToken && (!state.token || !exp || now >= exp - TOKEN_REFRESH_SKEW_MS);
   if (!needsRefresh) {
-    done(state);
+    done(exp && !state.tokenExpiresAt ? { ...state, tokenExpiresAt: exp } : state);
     return;
   }
 
@@ -154,7 +199,12 @@ function refreshSessionIfNeeded(state, done) {
     return;
   }
 
-  fetch(url, {
+  if (refreshInFlight) {
+    refreshInFlight.then((updated) => done(updated || state));
+    return;
+  }
+
+  refreshInFlight = fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -162,30 +212,44 @@ function refreshSessionIfNeeded(state, done) {
     },
     body: JSON.stringify({ refresh_token: state.refreshToken }),
   })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
-      if (data?.access_token) {
-        const updated = {
-          ...state,
-          token: data.access_token,
-          refreshToken: data.refresh_token || state.refreshToken,
-          tokenExpiresAt: data.expires_at
-            ? data.expires_at * 1000
-            : now + (data.expires_in || 3600) * 1000,
-        };
-        chrome.storage.local.set(updated);
-        done(updated);
-      } else {
-        done(state);
+    .then(async (r) => {
+      if (r.ok) {
+        const data = await r.json().catch(() => null);
+        if (data?.access_token) {
+          const updated = {
+            ...state,
+            token: data.access_token,
+            refreshToken: data.refresh_token || state.refreshToken,
+            tokenExpiresAt: data.expires_at
+              ? data.expires_at * 1000
+              : now + (data.expires_in || 3600) * 1000,
+            sessionExpired: false,
+          };
+          chrome.storage.local.set(updated);
+          return updated;
+        }
+      } else if (r.status === 400 || r.status === 401) {
+        // Refresh token revoked/consumed (never due to transient offline/5xx).
+        chrome.storage.local.set({ sessionExpired: true, isConnected: false });
+        return { ...state, sessionExpired: true, isConnected: false };
       }
+      return null;
     })
-    .catch(() => done(state));
+    .catch(() => null)
+    .finally(() => {
+      refreshInFlight = null;
+    });
+
+  refreshInFlight.then((updated) => done(updated || state));
 }
 
 // Send one telemetry heartbeat, applying exponential backoff on failure.
-function sendTelemetry(state) {
+function sendTelemetry(state, { skipStorageWrite = false } = {}) {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    scheduleRetry();
+    if (!skipStorageWrite) {
+      chrome.storage.local.set({ isOnline: false });
+      scheduleRetry();
+    }
     return;
   }
   if (!state.isAuthenticated || !state.userId || !state.userEmail) {
@@ -193,6 +257,7 @@ function sendTelemetry(state) {
   }
 
   refreshSessionIfNeeded(state, (s) => {
+    if (s.sessionExpired) return;
     const endpoint = getTelemetryEndpoint(s);
     const headers = {
       "Content-Type": "application/json",
@@ -215,6 +280,7 @@ function sendTelemetry(state) {
       }),
     })
       .then((res) => {
+        if (skipStorageWrite) return null;
         if (res.status === 401) {
           // Token rejected (e.g. the 1-hour JWT expired): refresh immediately and
           // retry the SAME heartbeat so points never stop accruing.
@@ -233,12 +299,12 @@ function sendTelemetry(state) {
         return res.json();
       })
       .then((data) => {
+        if (skipStorageWrite) return;
         if (data?.node) {
           // The server is the SINGLE source of truth. On a 200 OK we store the
           // authoritative totals (supporting snake_case OR camelCase keys). A
           // non-persisted in-memory fallback is ignored so it can never lower the
           // real balance. We NEVER write 0 on startup/alarm — only here on success.
-          const persisted = data.persisted === true;
           const pick = (...vals) => vals.find((v) => v !== undefined && v !== null);
           const serverTotal = pick(data.total_points, data.totalPoints, data.node.epochEarnings, 0);
           const serverToday = pick(data.today_points, data.todayPoints, 0);
@@ -265,13 +331,20 @@ function sendTelemetry(state) {
             dataProcessedMB: Math.max(s.dataProcessedMB || 0, data.node.dataProcessedMB || 0),
             networkQuality: serverQuality || s.networkQuality || 0,
             isConnected: pick(data.is_connected, data.isConnected, data.node.isConnected, s.isConnected),
+            isOnline: true,
+            sessionExpired: false,
             ipAddress: data.node.ipAddress ?? s.ipAddress,
             ipType: data.node.ipType ?? s.ipType,
             lastSyncAt: Date.now(),
           });
         }
       })
-      .catch(() => scheduleRetry());
+      .catch(() => {
+        if (!skipStorageWrite) {
+          chrome.storage.local.set({ isOnline: false });
+          scheduleRetry();
+        }
+      });
   });
 }
 
@@ -283,8 +356,7 @@ function forceRefreshAndRetry(state) {
     ? `${cfg.SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`
     : null;
   if (!url || !cfg?.SUPABASE_ANON_KEY || !state.refreshToken) {
-    chrome.storage.local.set({ tokenExpiresAt: 0 });
-    scheduleRetry();
+    chrome.storage.local.set({ tokenExpiresAt: 0, sessionExpired: true, isConnected: false });
     return;
   }
 
@@ -293,26 +365,36 @@ function forceRefreshAndRetry(state) {
     headers: { "Content-Type": "application/json", apikey: cfg.SUPABASE_ANON_KEY },
     body: JSON.stringify({ refresh_token: state.refreshToken }),
   })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
-      if (data?.access_token) {
-        const now = Date.now();
-        const updated = {
-          ...state,
-          token: data.access_token,
-          refreshToken: data.refresh_token || state.refreshToken,
-          tokenExpiresAt: data.expires_at
-            ? data.expires_at * 1000
-            : now + (data.expires_in || 3600) * 1000,
-        };
-        chrome.storage.local.set(updated);
-        sendTelemetry(updated); // retry immediately with the fresh token
+    .then(async (r) => {
+      if (r.ok) {
+        const data = await r.json().catch(() => null);
+        if (data?.access_token) {
+          const now = Date.now();
+          const updated = {
+            ...state,
+            token: data.access_token,
+            refreshToken: data.refresh_token || state.refreshToken,
+            tokenExpiresAt: data.expires_at
+              ? data.expires_at * 1000
+              : now + (data.expires_in || 3600) * 1000,
+            sessionExpired: false,
+          };
+          chrome.storage.local.set(updated);
+          sendTelemetry(updated); // retry immediately with the fresh token
+          return;
+        }
+      }
+      if (r.status === 400 || r.status === 401) {
+        chrome.storage.local.set({ tokenExpiresAt: 0, sessionExpired: true, isConnected: false });
       } else {
         chrome.storage.local.set({ tokenExpiresAt: 0 });
         scheduleRetry();
       }
     })
-    .catch(() => scheduleRetry());
+    .catch(() => {
+      chrome.storage.local.set({ isOnline: false });
+      scheduleRetry();
+    });
 }
 
 // Exponential backoff with jitter: 3s -> 6s -> 15s -> 30s (then stays at 30s).
@@ -394,10 +476,26 @@ async function runHeartbeat() {
       return;
     }
 
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      chrome.storage.local.set({ isOnline: false });
+      scheduleRetry();
+      return;
+    }
+
     // Real measured latency + packet stability (0-100) from the allowlist probe.
     const probe = await probeLatency(state);
+    if (probe.samples === 0) {
+      // No internet or endpoint unreachable — mark offline so the popup pauses
+      // counting instead of faking local progress.
+      chrome.storage.local.set({ isOnline: false, networkQuality: 0 });
+      scheduleRetry();
+      ensureHeartbeatAlarm();
+      return;
+    }
+
     const updated = {
       ...state,
+      isOnline: true,
       networkQuality: probe.stability,
       latencyMs: probe.latencyMs,
       jitterMs: probe.jitterMs,
@@ -416,7 +514,6 @@ function startNode() {
   ensureHeartbeatAlarm();
   chrome.storage.local.get(null, (state) => {
     if (state.isAuthenticated && state.userId && state.isConnected) {
-      chrome.storage.local.set({ lastSyncAt: Date.now() });
       runHeartbeat();
     }
   });
@@ -445,11 +542,47 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         sendResponse({ error: "Unauthorized: Authentication required" });
         return;
       }
-      const updated = { ...state, isConnected: true, lastSyncAt: Date.now() };
+      const updated = {
+        ...state,
+        isConnected: true,
+        sessionExpired: false,
+        isOnline: typeof navigator === "undefined" || navigator.onLine,
+      };
       chrome.storage.local.set(updated, () => {
-        sendTelemetry(updated);
+        // Call startNode() once (probing latency first, then sending one clean
+        // telemetry ping) instead of firing sendTelemetry + runHeartbeat back-to-back.
         startNode();
         sendResponse({ status: "connected" });
+      });
+    });
+    return true;
+  }
+
+  if (request.action === "heartbeat_now") {
+    chrome.storage.local.get(null, (state) => {
+      if (!state.isAuthenticated || !state.userId || !state.isConnected) {
+        sendResponse({ ok: false });
+        return;
+      }
+      ensureHeartbeatAlarm();
+      runHeartbeat();
+      sendResponse({ ok: true });
+    });
+    return true;
+  }
+
+  if (request.action === "refresh_token") {
+    chrome.storage.local.get(null, (state) => {
+      if (!state.isAuthenticated || !state.refreshToken) {
+        sendResponse({ ok: false });
+        return;
+      }
+      refreshSessionIfNeeded({ ...state, tokenExpiresAt: 0 }, (updated) => {
+        sendResponse({
+          ok: Boolean(updated && !updated.sessionExpired && updated.token),
+          token: updated?.token || null,
+          sessionExpired: Boolean(updated?.sessionExpired),
+        });
       });
     });
     return true;
@@ -469,24 +602,49 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({ status: "ignored" });
       return true;
     }
-    stopNode();
-    chrome.storage.local.set(
-      {
-        isAuthenticated: false,
-        token: null,
-        refreshToken: null,
-        tokenExpiresAt: 0,
-        userId: null,
-        userEmail: null,
-        referralCode: null,
-        isConnected: false,
-        ownSession: false,
-        webMismatchEmail: null,
-      },
-      () => {
-        sendResponse({ status: "logged_out" });
+    clearHeartbeatAlarm();
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    backoffStep = 0;
+
+    // Read current state first, notify server of disconnect using the snapshot
+    // without touching storage in its callback (avoids race where async stopNode
+    // writes back old isAuthenticated:true after logout cleared it).
+    chrome.storage.local.get(null, (prevState) => {
+      if (prevState && prevState.isAuthenticated && prevState.userId) {
+        sendTelemetry({ ...prevState, isConnected: false }, { skipStorageWrite: true });
       }
-    );
+      chrome.storage.local.set(
+        {
+          isAuthenticated: false,
+          token: null,
+          refreshToken: null,
+          tokenExpiresAt: 0,
+          userId: null,
+          userEmail: null,
+          referralCode: null,
+          isConnected: false,
+          ownSession: false,
+          webMismatchEmail: null,
+          manuallyLoggedOut: true,
+          totalPoints: 0,
+          epochEarnings: 0,
+          todayPoints: 0,
+          todayDate: null,
+          uptimeSeconds: 0,
+          dataProcessedMB: 0,
+          networkQuality: 0,
+          ratePerMin: 0,
+          ipAddress: null,
+          ipType: null,
+        },
+        () => {
+          sendResponse({ status: "logged_out" });
+        }
+      );
+    });
     return true;
   }
 
@@ -507,6 +665,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 
     chrome.storage.local.get(null, async (stored) => {
+      // Respect an explicit logout in the extension: passive background syncs from
+      // open dashboard tabs must NOT silently log the user back in on reopen/refresh.
+      if (stored.manuallyLoggedOut && !force) {
+        sendResponse({ status: "ignored_manual_logout" });
+        return;
+      }
+
       const storedUserId = stored.userId || null;
       const sameUser = storedUserId === incomingUserId;
 
@@ -594,7 +759,7 @@ async function requestOwnSession(origin, { token, code }) {
 }
 
 function sessionToStorage(s, portalOrigin, ownSession) {
-  let expiresAt = Number(s.expiresAt || s.tokenExpiresAt) || 0;
+  let expiresAt = Number(s.expiresAt || s.tokenExpiresAt) || decodeJwtExpMs(s.token) || 0;
   if (expiresAt && expiresAt < 1e12) expiresAt *= 1000; // Supabase sends seconds
   return {
     isAuthenticated: true,
@@ -604,6 +769,9 @@ function sessionToStorage(s, portalOrigin, ownSession) {
     userId: s.userId,
     userEmail: s.userEmail,
     ownSession: Boolean(ownSession),
+    manuallyLoggedOut: false,
+    sessionExpired: false,
+    isOnline: typeof navigator === "undefined" || navigator.onLine,
     webMismatchEmail: null,
     isConnected: true, // auto-connect so heartbeats run and points accrue
     referralCode:

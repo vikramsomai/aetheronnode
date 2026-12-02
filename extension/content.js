@@ -84,7 +84,9 @@ window.addEventListener("message", (event) => {
   ) {
     const p = event.data.payload;
     if (p && (p.email || p.userEmail)) {
-      const payloadKey = `${p.uid || p.userId}_${p.email || p.userEmail}`;
+      const tokenTail = String(p.token || p.accessToken || "").slice(-16);
+      const refreshTail = String(p.refreshToken || p.refresh_token || "").slice(-16);
+      const payloadKey = `${p.uid || p.userId}_${p.email || p.userEmail}_${tokenTail}_${refreshTail}`;
       if (
         payloadKey === lastSyncedPayloadStr &&
         event.data.type !== "AETHERON_MANUAL_PUSH_SYNC"
@@ -105,8 +107,9 @@ window.addEventListener("message", (event) => {
         portalOrigin: event.data.apiBase || window.location.origin,
       };
 
+      const isManualPush = event.data.type === "AETHERON_MANUAL_PUSH_SYNC";
       chrome.runtime.sendMessage(
-        { action: "auth_sync", payload },
+        { action: "auth_sync", force: isManualPush, payload },
         (res) => {
           if (res?.status === "synced") {
             window.postMessage({ type: "AETHERON_EXTENSION_SYNC_CONFIRMED" }, "*");
