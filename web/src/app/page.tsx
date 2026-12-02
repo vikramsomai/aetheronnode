@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { motion, useInView, animate } from "framer-motion";
 import { dashboardHref, authHref } from "@/lib/appUrl";
+import { supabase } from "@/lib/supabase";
 import {
   ArrowRight,
   Wifi,
@@ -115,6 +116,24 @@ export default function LandingPage() {
   const [realIp] = useState("103.xx.xx.42");
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [netStats, setNetStats] = useState<{ operators: number; onlineNodes: number } | null>(null);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+
+  useEffect(() => {
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        setIsLoggedIn(Boolean(session?.user));
+      })
+      .catch(() => {});
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setIsLoggedIn(Boolean(session?.user));
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
 
   useEffect(() => {
     fetch("/api/network/stats")
@@ -169,7 +188,7 @@ export default function LandingPage() {
           </>
         )}
         <span className="text-white/15">·</span>
-        <Link href={dashboardHref("rewards")} className="text-[#c8d3cc] hover:text-white transition-colors">
+        <Link href={isLoggedIn ? dashboardHref("rewards") : authHref("signup")} className="text-[#c8d3cc] hover:text-white transition-colors">
           Referral tiers 20 / 10 / 5%
         </Link>
       </div>
@@ -202,12 +221,20 @@ export default function LandingPage() {
                 <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
               </svg>
             </a>
-            <Link href={authHref("login")} className="text-sm px-3 py-2 rounded-lg text-[#83948a] hover:text-[#f2f7f4] transition-colors">
-              Log in
-            </Link>
-            <Link href={authHref("signup")} className="px-4 py-2 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors active:scale-[0.98]">
-              Start earning
-            </Link>
+            {isLoggedIn ? (
+              <Link href={dashboardHref()} className="px-4 py-2 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors active:scale-[0.98]">
+                Open dashboard
+              </Link>
+            ) : (
+              <>
+                <Link href={authHref("login")} className="text-sm px-3 py-2 rounded-lg text-[#83948a] hover:text-[#f2f7f4] transition-colors">
+                  Log in
+                </Link>
+                <Link href={authHref("signup")} className="px-4 py-2 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors active:scale-[0.98]">
+                  Start earning
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </nav>
@@ -246,12 +273,15 @@ export default function LandingPage() {
               <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className="px-5 py-3.5 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors flex items-center justify-center gap-2 active:scale-[0.98]">
                 <Download size={16} /> Add to Chrome <ArrowRight size={15} />
               </a>
-              <Link href={dashboardHref()} className="px-5 py-3.5 rounded-lg border border-white/[0.12] hover:bg-white/[0.04] text-sm font-medium transition-colors flex items-center justify-center active:scale-[0.98]">
-                Open dashboard
-              </Link>
-              <a href="/aetheron-node-extension.zip" download="aetheron-node-extension.zip" className="px-4 py-3.5 rounded-lg bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.08] text-xs font-mono text-[#a0b4a8] hover:text-white transition-colors flex items-center justify-center gap-1.5 active:scale-[0.98]" title="Download unpacked extension .zip directly">
-                <Download size={14} className="text-[#26c764]" /> Direct .zip
-              </a>
+              {isLoggedIn ? (
+                <Link href={dashboardHref()} className="px-5 py-3.5 rounded-lg border border-white/[0.12] hover:bg-white/[0.04] text-sm font-medium transition-colors flex items-center justify-center active:scale-[0.98]">
+                  Open dashboard
+                </Link>
+              ) : (
+                <Link href={authHref("login")} className="px-5 py-3.5 rounded-lg border border-white/[0.12] hover:bg-white/[0.04] text-sm font-medium transition-colors flex items-center justify-center active:scale-[0.98]">
+                  Log in
+                </Link>
+              )}
             </div>
 
             <p className="mt-3 text-[11px] text-[#5f6f66] max-w-xl leading-relaxed">
@@ -707,12 +737,18 @@ export default function LandingPage() {
               Join Epoch 1 and start earning points for the uptime your connection already provides.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
-              <Link href={authHref("signup")} className="px-6 py-3.5 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors flex items-center justify-center gap-2 active:scale-[0.98]">
+              <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className="px-6 py-3.5 rounded-lg bg-[#26c764] text-[#041007] font-medium text-sm hover:bg-[#2fe072] transition-colors flex items-center justify-center gap-2 active:scale-[0.98]">
                 <Download size={16} /> Add to Chrome <ArrowRight size={15} />
-              </Link>
-              <Link href={dashboardHref()} className="px-6 py-3.5 rounded-lg border border-white/[0.12] hover:bg-white/[0.04] text-sm font-medium transition-colors flex items-center justify-center active:scale-[0.98]">
-                Open dashboard
-              </Link>
+              </a>
+              {isLoggedIn ? (
+                <Link href={dashboardHref()} className="px-6 py-3.5 rounded-lg border border-white/[0.12] hover:bg-white/[0.04] text-sm font-medium transition-colors flex items-center justify-center active:scale-[0.98]">
+                  Open dashboard
+                </Link>
+              ) : (
+                <Link href={authHref("signup")} className="px-6 py-3.5 rounded-lg border border-white/[0.12] hover:bg-white/[0.04] text-sm font-medium transition-colors flex items-center justify-center active:scale-[0.98]">
+                  Create account
+                </Link>
+              )}
             </div>
           </div>
         </div>
@@ -746,15 +782,23 @@ export default function LandingPage() {
             <img src="/logo.svg" alt="" className="w-8 h-8 rounded-lg object-contain" />
             <span>© 2026 Aetheron Protocol</span>
           </div>
-          <div className="flex items-center gap-6">
-            <Link href={dashboardHref()} className="hover:text-white transition-colors">Dashboard</Link>
-            <Link href={dashboardHref("rewards")} className="hover:text-white transition-colors">Referrals</Link>
+          <div className="flex flex-wrap items-center justify-center gap-6">
+            {isLoggedIn && (
+              <>
+                <Link href={dashboardHref()} className="hover:text-white transition-colors">Dashboard</Link>
+                <Link href={dashboardHref("rewards")} className="hover:text-white transition-colors">Referrals</Link>
+              </>
+            )}
             <Link href="/privacy" className="hover:text-white transition-colors">Privacy</Link>
             <Link href="/terms" className="hover:text-white transition-colors">Terms</Link>
             <a href="https://x.com/aetheronnode" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">X (@aetheronnode)</a>
             <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">Chrome Web Store</a>
-            <Link href={authHref("login")} className="hover:text-white transition-colors">Log in</Link>
-            <Link href={authHref("signup")} className="text-[#26c764] hover:underline">Launch node</Link>
+            {!isLoggedIn && (
+              <>
+                <Link href={authHref("login")} className="hover:text-white transition-colors">Log in</Link>
+                <Link href={authHref("signup")} className="text-[#26c764] hover:underline">Launch node</Link>
+              </>
+            )}
           </div>
         </div>
       </footer>
