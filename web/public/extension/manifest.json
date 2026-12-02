@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Aetheron Node — Web Reliability Protocol",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Measures your connection's uptime and latency for the Aetheron Node dashboard. Never reads your browsing or routes your traffic.",
   "action": {
     "default_popup": "popup.html",

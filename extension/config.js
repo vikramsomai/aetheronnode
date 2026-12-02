@@ -2,7 +2,7 @@
 
 const AETHERON_CONFIG = {
   NAME: "Aetheron Node",
-  VERSION: "2.3.0",
+  VERSION: "2.3.1",
 
   // Production dashboard endpoint (the app lives on the `app.` subdomain;
   // the apex aetheronnode.com serves the marketing site).
