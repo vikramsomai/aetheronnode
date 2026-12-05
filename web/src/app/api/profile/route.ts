@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyRequestUser } from "@/lib/auth";
 import { userScopedClient } from "@/lib/supabase";
+import { adminClient } from "@/lib/supabaseAdmin";
 import { isValidWalletAddress } from "@/lib/wallet";
 
 // Generates the canonical referral code from a user id. Matches the signup
@@ -37,9 +38,13 @@ export async function GET(req: Request) {
       return NextResponse.json({ success: true, profile: data });
     }
 
-    // No profile yet — create a baseline row (RLS "insert own profile").
+    // No profile yet — create a baseline row via adminClient because direct
+    // INSERT on public.profiles is revoked from authenticated.
+    const admin = adminClient();
+    if (!admin) throw new Error("Missing service role configuration for profile backfill.");
+
     const code = genReferralCode(userId);
-    const { data: inserted, error: insErr } = await client
+    const { data: inserted, error: insErr } = await admin
       .from("profiles")
       .upsert(
         {

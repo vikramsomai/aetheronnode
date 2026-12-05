@@ -81,7 +81,14 @@ const defaultState = {
 // Initialize ONLY missing keys on install/update. Never overwrite existing values
 // with 0 defaults — that is what previously reset points/uptime. Existing progress
 // in chrome.storage.local is always preserved.
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
+  // First install: a new user has no account yet and the popup can only sign in.
+  // Open the signup page so they can create one (accounts are created on the web).
+  if (details && details.reason === "install") {
+    try {
+      chrome.tabs.create({ url: `${DEFAULT_PORTAL_ORIGIN}/signup?src=extension` });
+    } catch (e) {}
+  }
   chrome.storage.local.get(null, (existing) => {
     const init = {};
     for (const key of Object.keys(defaultState)) {
@@ -288,9 +295,26 @@ function sendTelemetry(state, { skipStorageWrite = false } = {}) {
           return null;
         }
         if (!res.ok) {
-          scheduleRetry();
+          // Keep the server's reason so the popup can show it instead of looking
+          // "Connected" while nothing is being recorded.
+          res
+            .json()
+            .catch(() => null)
+            .then((body) => {
+              chrome.storage.local.set({
+                lastSyncError: {
+                  status: res.status,
+                  message: (body && body.error) || `Sync failed (HTTP ${res.status})`,
+                  at: Date.now(),
+                },
+              });
+            });
+          // 403 (device limit) and 409 (device owned by another account) will not
+          // fix themselves by retrying.
+          if (res.status !== 403 && res.status !== 409) scheduleRetry();
           return null;
         }
+        chrome.storage.local.set({ lastSyncError: null });
         backoffStep = 0;
         if (retryTimer) {
           clearTimeout(retryTimer);
@@ -341,7 +365,10 @@ function sendTelemetry(state, { skipStorageWrite = false } = {}) {
       })
       .catch(() => {
         if (!skipStorageWrite) {
-          chrome.storage.local.set({ isOnline: false });
+          chrome.storage.local.set({
+            isOnline: false,
+            lastSyncError: { status: 0, message: "Could not reach the Aetheron server.", at: Date.now() },
+          });
           scheduleRetry();
         }
       });
@@ -628,6 +655,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           isConnected: false,
           ownSession: false,
           webMismatchEmail: null,
+          lastSyncError: null,
           manuallyLoggedOut: true,
           totalPoints: 0,
           epochEarnings: 0,

@@ -205,7 +205,7 @@ class AetheronPopup {
     }
 
     // Email/Password Form Submit
-    const authForm = document.getElementById("auth-form");
+    const authForm = document.getElementById("body-pwd-accordion");
     if (authForm) {
       authForm.addEventListener("submit", (e) => {
         e.preventDefault();
@@ -359,6 +359,8 @@ class AetheronPopup {
         const res = await this.applyAuthenticatedSession(foundSession, { force: true });
         if (res && res.status === "synced") {
           this.showFeedback(`Linked to ${res.userEmail || foundSession.userEmail}`, "success");
+        } else {
+          this.showFeedback(this.describeSyncFailure(res), "error");
         }
       } else if (!silent) {
         this.showFeedback(
@@ -463,7 +465,7 @@ class AetheronPopup {
       }
 
       if (data.access_token && data.user) {
-        await this.applyAuthenticatedSession(
+        const linked = await this.applyAuthenticatedSession(
           {
             token: data.access_token,
             refreshToken: data.refresh_token,
@@ -473,6 +475,10 @@ class AetheronPopup {
           },
           { force: true, isOwnSession: true }
         );
+        if (!linked || linked.status !== "synced") {
+          this.showFeedback(this.describeSyncFailure(linked), "error");
+          return;
+        }
         passwordInput.value = "";
         this.syncStatusWithServer(true);
       } else {
@@ -515,6 +521,18 @@ class AetheronPopup {
     await this.loadStoredData();
     this.renderView();
     return res;
+  }
+
+  // Plain-language reason for an auth_sync reply that is not "synced".
+  describeSyncFailure(res) {
+    if (!res) return "The extension did not respond. Close and reopen this popup, then try again.";
+    if (res.status === "mismatch") {
+      return `This extension is already linked to ${res.userEmail}. Sign out here first to switch accounts.`;
+    }
+    if (res.status === "ignored_invalid_payload") {
+      return "That session has no account details. Sign in again on the dashboard.";
+    }
+    return `Could not link this browser (${res.status || "unknown error"}). Try again.`;
   }
 
   handleSignOut() {
@@ -728,6 +746,19 @@ class AetheronPopup {
         mismatch.hidden = false;
       } else {
         mismatch.hidden = true;
+      }
+    }
+
+    // Last failed heartbeat (device limit, server error, unreachable…). Cleared by
+    // background.js on the next successful sync.
+    const syncErrEl = $("sync-error-notice");
+    if (syncErrEl) {
+      const err = this.state.lastSyncError;
+      if (err && err.message && connected && !sessionExpired) {
+        syncErrEl.textContent = `Not earning: ${err.message}`;
+        syncErrEl.hidden = false;
+      } else {
+        syncErrEl.hidden = true;
       }
     }
 
