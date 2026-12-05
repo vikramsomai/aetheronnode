@@ -20,6 +20,8 @@ export const dynamic = "force-dynamic";
 
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const MAX_CODE_ATTEMPTS_PER_MIN = 10;
+type MintOutcome = { status: number; body: Record<string, unknown> };
+const inFlightMints = new Map<string, Promise<MintOutcome>>();
 
 function tooManyAttempts(req: Request): boolean {
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
@@ -66,43 +68,67 @@ export async function POST(req: Request) {
     if (!userId) return fail(401, "Sign in on the dashboard first.");
   }
 
-  try {
-    const { data: userData, error: userErr } = await admin.auth.admin.getUserById(userId);
-    const email = userData?.user?.email;
-    if (userErr || !email) return fail(400, "This account has no email address.");
+  const runMint = async (): Promise<MintOutcome> => {
+    try {
+      const { data: userData, error: userErr } = await admin.auth.admin.getUserById(userId);
+      const email = userData?.user?.email;
+      if (userErr || !email) {
+        return { status: 400, body: { success: false, error: "This account has no email address." } };
+      }
 
-    // Mint a brand-new session for the extension: create a sign-in link token
-    // server-side (nothing is emailed) and redeem it immediately.
-    const { data: link, error: linkErr } = await admin.auth.admin.generateLink({ type: "magiclink", email });
-    const tokenHash = link?.properties?.hashed_token;
-    if (linkErr || !tokenHash) return fail(503, "Could not start an extension session.");
+      // Mint a brand-new session for the extension: create a sign-in link token
+      // server-side (nothing is emailed) and redeem it immediately.
+      const { data: link, error: linkErr } = await admin.auth.admin.generateLink({ type: "magiclink", email });
+      const tokenHash = link?.properties?.hashed_token;
+      if (linkErr || !tokenHash) {
+        return { status: 503, body: { success: false, error: "Could not start an extension session." } };
+      }
 
-    const { data: verified, error: verifyErr } = await statelessAnonClient().auth.verifyOtp({
-      type: "magiclink",
-      token_hash: tokenHash,
+      const { data: verified, error: verifyErr } = await statelessAnonClient().auth.verifyOtp({
+        type: "magiclink",
+        token_hash: tokenHash,
+      });
+      const session = verified?.session;
+      if (verifyErr || !session) {
+        return { status: 503, body: { success: false, error: "Could not start an extension session." } };
+      }
+
+      const { data: profile } = await admin
+        .from("profiles")
+        .select("referral_code")
+        .eq("id", userId)
+        .maybeSingle();
+
+      return {
+        status: 200,
+        body: {
+          success: true,
+          userId,
+          userEmail: email,
+          token: session.access_token,
+          refreshToken: session.refresh_token,
+          expiresAt: session.expires_at ?? 0,
+          referralCode: profile?.referral_code ?? null,
+        },
+      };
+    } catch {
+      return { status: 503, body: { success: false, error: "Could not start an extension session." } };
+    }
+  };
+
+  // Coalesce concurrent mints for the same user so parallel tab-syncs do not
+  // overwrite each other's one-time magiclink token (403 otp_expired).
+  let pending = inFlightMints.get(userId);
+  if (!pending) {
+    pending = runMint().finally(() => {
+      inFlightMints.delete(userId);
     });
-    const session = verified?.session;
-    if (verifyErr || !session) return fail(503, "Could not start an extension session.");
-
-    const { data: profile } = await admin
-      .from("profiles")
-      .select("referral_code")
-      .eq("id", userId)
-      .maybeSingle();
-
-    return NextResponse.json(
-      {
-        success: true,
-        userId,
-        userEmail: email,
-        token: session.access_token,
-        refreshToken: session.refresh_token,
-        expiresAt: session.expires_at ?? 0,
-        referralCode: profile?.referral_code ?? null,
-      },
-      { headers: { "Cache-Control": "no-store" } }
-    );
-  } catch {
-    return fail(503, "Could not start an extension session.");
+    inFlightMints.set(userId, pending);
   }
+
+  const outcome = await pending;
+  return NextResponse.json(outcome.body, {
+    status: outcome.status,
+    headers: { "Cache-Control": "no-store" },
+  });
 }
